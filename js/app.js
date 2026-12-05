@@ -3,6 +3,7 @@
    ========================================================================== */
 
 (function () {
+  window.MADRASATI_GOOGLE_CLIENT_ID = "362645767342-bdqjt6qm6b5ckqk18s3iqrl991p79f26.apps.googleusercontent.com";
   const STORAGE_KEY = "madrasati_state_v5";
 
   const defaultState = {
@@ -1501,10 +1502,12 @@
                 <button type="button" class="tab-btn ${!isReg ? "active" : ""}" id="auth-tab-login">${t("tabLogin")}</button>
               </div>
 
-              <button type="button" class="google-btn" id="quick-gmail-btn">
-                ${googleSvg}
-                <span>${t("continueGmailBtn")}</span>
-              </button>
+              <div id="google-btn-wrap" style="min-height:48px; display:flex; justify-content:center;">
+                <button type="button" class="google-btn" id="quick-gmail-btn">
+                  ${googleSvg}
+                  <span>${t("continueGmailBtn")}</span>
+                </button>
+              </div>
 
               <div class="auth-divider"><span>@gmail.com</span></div>
 
@@ -1624,23 +1627,68 @@
       forgotBtn.addEventListener("click", () => showToast(t("resetSentMsg")));
     }
 
-    const quickGmailBtn = document.getElementById("quick-gmail-btn");
-    if (quickGmailBtn) {
-      quickGmailBtn.addEventListener("click", () => {
-        const gmailUser = {
-          id: "u" + Date.now(),
-          name: state.lang === "ar" ? "حساب Gmail" : "Compte Gmail",
-          contact: "user.madrasati@gmail.com",
-          method: "gmail",
-          role: selectedRole
+    const handleGoogleCredential = (response) => {
+      try {
+        const payload = JSON.parse(atob(response.credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+        if (!payload.email || !payload.email.toLowerCase().endsWith("@gmail.com")) {
+          showToast(t("gmailOnlyMsg"));
+          return;
+        }
+        state.currentUser = {
+          id: "g_" + payload.sub,
+          name: payload.name || payload.email.split("@")[0],
+          email: payload.email,
+          role: selectedRole,
+          whatsapp: "",
+          photoUrl: payload.picture || "",
+          plan: "free",
+          monthlyBookingsUsed: 0,
+          monthlyBookingLimit: 2
         };
-        state.currentUser = gmailUser;
         state.role = selectedRole;
         saveState();
         showToast(t("welcomeUserMsg"));
         const target = state.pendingBookingRedirect || "#/dashboard";
         state.pendingBookingRedirect = null;
         navigate(target);
+      } catch (err) {
+        showToast(t("wrongCredentialsMsg"));
+      }
+    };
+
+    const clientId = window.MADRASATI_GOOGLE_CLIENT_ID || "";
+    if (clientId && window.google && window.google.accounts && window.google.accounts.id) {
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: handleGoogleCredential
+      });
+      const wrap = document.getElementById("google-btn-wrap");
+      if (wrap) {
+        wrap.innerHTML = "";
+        window.google.accounts.id.renderButton(wrap, {
+          theme: "outline",
+          size: "large",
+          text: "continue_with",
+          shape: "rectangular",
+          width: 340
+        });
+      }
+    }
+
+    const quickGmailBtn = document.getElementById("quick-gmail-btn");
+    if (quickGmailBtn) {
+      quickGmailBtn.addEventListener("click", () => {
+        if (clientId && window.google && window.google.accounts && window.google.accounts.id) {
+          window.google.accounts.id.initialize({
+            client_id: clientId,
+            callback: handleGoogleCredential
+          });
+          window.google.accounts.id.prompt();
+          return;
+        }
+        showToast(t("googleClientMissingMsg"));
+        const emailInput = document.getElementById("a-contact");
+        if (emailInput) emailInput.focus();
       });
     }
 

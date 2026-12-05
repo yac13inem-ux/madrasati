@@ -1,0 +1,1801 @@
+/* ==========================================================================
+   مدرستي (Madrasati) - Application State, Routing, Trilingual & Animated Visuals
+   ========================================================================== */
+
+(function () {
+  const STORAGE_KEY = "madrasati_state_v5";
+
+  const defaultState = {
+    lang: "ar",
+    role: "student", // student | teacher | admin (demo fallback when guest)
+    currentUser: null, // { id, name, email, role, whatsapp, photoUrl }
+    csrfToken: null,
+    users: [],
+    authMode: "register", // register | login
+    authMethod: "gmail", // gmail | phone
+    gmailOtpSent: false,
+    pendingBookingRedirect: null,
+    plan: "free", // free | paid
+    monthlyBookingsUsed: 1,
+    monthlyBookingLimit: 2,
+    children: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialChildren)),
+    teachers: JSON.parse(JSON.stringify(window.MADRASATI_DATA.teachers)),
+    reviews: JSON.parse(JSON.stringify(window.MADRASATI_DATA.reviews)),
+    bookings: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialBookings)),
+    disputes: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialDisputes)),
+    topSort: "rating",
+    dashboardTab: "upcoming",
+    filters: {
+      subject: "",
+      level: "",
+      language: "",
+      mode: "",
+      maxPrice: 2500,
+      verifiedOnly: false
+    },
+    selectedSlotId: null
+  };
+
+  let state = loadState();
+
+  function loadState() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        return Object.assign({}, defaultState, JSON.parse(saved));
+      }
+    } catch (e) {
+      console.warn("Could not load saved state", e);
+    }
+    return JSON.parse(JSON.stringify(defaultState));
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      console.warn("Could not save state", e);
+    }
+  }
+
+  function t(key) {
+    const dict = window.MADRASATI_I18N[state.lang] || window.MADRASATI_I18N.ar;
+    return dict[key] || key;
+  }
+
+  // Strict XSS escaping for any user-provided text rendered into HTML
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function safeImgSrc(url) {
+    if (!url || typeof url !== "string") return "";
+    return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url) ? url : "";
+  }
+
+  function safeMeetHref(url) {
+    if (!url || typeof url !== "string") return "";
+    return /^https:\/\/(meet\.jit\.si|meet\.google\.com)\/[A-Za-z0-9_-]+$/.test(url) ? url : "";
+  }
+
+  async function apiFetch(url, options = {}) {
+    const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+    if (state.csrfToken) {
+      headers["X-CSRF-Token"] = state.csrfToken;
+    }
+    const res = await fetch(url, Object.assign({}, options, { headers, credentials: "same-origin" }));
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  async function syncFromServer() {
+    try {
+      const { ok, data } = await apiFetch("/api/bootstrap");
+      if (!ok) return;
+      state.csrfToken = data.csrfToken || null;
+      if (data.user) {
+        state.currentUser = data.user;
+        state.role = data.user.role;
+        state.plan = data.user.plan;
+        state.monthlyBookingsUsed = data.user.monthlyBookingsUsed;
+        state.monthlyBookingLimit = data.user.monthlyBookingLimit;
+        if (Array.isArray(data.user.children) && data.user.children.length) {
+          state.children = data.user.children;
+        }
+      } else {
+        state.currentUser = null;
+      }
+      if (Array.isArray(data.customTeachers)) {
+        const baseTeachers = JSON.parse(JSON.stringify(window.MADRASATI_DATA.teachers));
+        state.teachers = [...data.customTeachers, ...baseTeachers];
+      }
+      if (Array.isArray(data.bookings) && data.user) {
+        state.bookings = data.bookings.map((b) => ({
+          id: b.id,
+          teacherId: b.teacher_id,
+          studentName: b.student_label,
+          subjectId: b.subject_id,
+          slotId: b.slot_id,
+          status: b.status,
+          sessionType: b.session_type,
+          priceDzd: b.price_dzd,
+          bookingFeeDzd: b.booking_fee_dzd,
+          meetLink: b.meet_link,
+          teacherWhatsapp: b.teacherWhatsapp || ""
+        }));
+      }
+      if (Array.isArray(data.disputes) && data.user && data.user.role === "admin") {
+        state.disputes = data.disputes;
+        state.ownerStats = data.ownerStats || null;
+      }
+      render();
+    } catch (e) {
+      console.warn("Offline/static mode", e);
+    }
+  }
+
+  // Localize any string or { ar, fr, en } object
+  function l(val) {
+    if (val == null) return "";
+    if (typeof val === "string") return val;
+    return val[state.lang] || val.ar || "";
+  }
+
+  function getSubject(id) {
+    return window.MADRASATI_DATA.subjects.find((s) => s.id === id) || { symbol: "•", ar: id, fr: id, en: id };
+  }
+
+  function getLevel(id) {
+    return window.MADRASATI_DATA.levels.find((lItem) => lItem.id === id) || { ar: id, fr: id, en: id };
+  }
+
+  function getTeacher(id) {
+    return state.teachers.find((tr) => tr.id === id) || state.teachers[0];
+  }
+
+  function getSlotLabel(teacher, slotId) {
+    const found = (teacher.slots || []).find((s) => s.id === slotId);
+    return found ? l(found) : slotId;
+  }
+
+  function getStudentLabel(booking) {
+    if (booking.studentName) return l(booking.studentName);
+    const child = state.children[booking.studentIndex ?? 0] || state.children[0];
+    return l(child);
+  }
+
+  function formatWaLink(rawPhone) {
+    if (!rawPhone) return "";
+    let digits = rawPhone.replace(/\D/g, "");
+    if (digits.startsWith("0")) digits = "213" + digits.slice(1);
+    else if (!digits.startsWith("213")) digits = "213" + digits;
+    return `https://wa.me/${digits}`;
+  }
+
+  function compressImageFile(file, cb) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 160;
+        canvas.height = 160;
+        const ctx = canvas.getContext("2d");
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 160, 160);
+        cb(canvas.toDataURL("image/jpeg", 0.8));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // Animated SVG scene tailored to each Algerian curriculum subject
+  function getSubjectAnimSvg(subjectId) {
+    const svgs = {
+      math: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="anim-float" d="M26 9H11l7 9-7 9h15"/><circle class="anim-pulse" cx="27" cy="24" r="2.5"/></svg>`,
+      physics: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.8"><g class="anim-spin"><ellipse cx="18" cy="18" rx="12" ry="5" transform="rotate(30 18 18)"/><ellipse cx="18" cy="18" rx="12" ry="5" transform="rotate(-30 18 18)"/><ellipse cx="18" cy="18" rx="12" ry="5" transform="rotate(90 18 18)"/></g><circle class="anim-pulse" cx="18" cy="18" r="2.6" fill="currentColor"/></svg>`,
+      svt: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><g class="anim-float"><path d="M12 7c0 6 12 6 12 11s-12 5-12 11"/><path d="M24 7c0 6-12 6-12 11s12 5 12 11"/><line x1="13" y1="12" x2="23" y2="12"/><line x1="13" y1="24" x2="23" y2="24"/></g></svg>`,
+      arabic: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="anim-float" d="M26 8c-7 2-12 8-13 16l-4 4 4-1c8-1 14-6 16-13l-3-6z"/><path d="M9 28h18"/></svg>`,
+      french: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><g class="anim-float"><path d="M8 10h9a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H8V10z"/><path d="M28 10h-9a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h10V10z"/></g></svg>`,
+      english: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle class="anim-pulse" cx="18" cy="18" r="10"/><ellipse cx="18" cy="18" rx="4.5" ry="10"/><line x1="8" y1="18" x2="28" y2="18"/></svg>`,
+      islamic: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="anim-float" d="M22 9a9 9 0 1 0 5 15.5A7.5 7.5 0 0 1 22 9z"/><circle class="anim-pulse" cx="25" cy="12" r="1.8" fill="currentColor"/></svg>`,
+      history: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="10"/><polygon class="anim-spin" points="18,11 21,18 18,25 15,18" fill="currentColor" opacity="0.7"/></svg>`,
+      civic: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><g class="anim-float"><line x1="18" y1="8" x2="18" y2="27"/><line x1="10" y1="13" x2="26" y2="13"/><path d="M8 20l2-7 2 7a2 2 0 0 1-4 0z"/><path d="M24 20l2-7 2 7a2 2 0 0 1-4 0z"/></g></svg>`,
+      philosophy: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="anim-pulse" d="M18 8a7 7 0 0 0-4 12.8V24h8v-3.2A7 7 0 0 0 18 8z"/><line x1="15" y1="27" x2="21" y2="27"/></svg>`,
+      tamazight: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><g class="anim-float"><line x1="18" y1="8" x2="18" y2="28"/><path d="M11 11c4 3 4 11 0 14"/><path d="M25 11c-4 3-4 11 0 14"/><line x1="13" y1="18" x2="23" y2="18"/></g></svg>`,
+      spanish: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="anim-float" d="M8 10h20v12H15l-5 4v-4H8z"/><circle class="anim-pulse" cx="14" cy="16" r="1.2" fill="currentColor"/><circle class="anim-pulse" cx="18" cy="16" r="1.2" fill="currentColor"/><circle class="anim-pulse" cx="22" cy="16" r="1.2" fill="currentColor"/></svg>`,
+      german: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><g class="anim-float"><rect x="9" y="9" width="18" height="18" rx="4"/><path d="M14 15h8M14 20h6"/></g></svg>`,
+      italian: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><g class="anim-float"><path d="M10 25V12l8-3 8 3v13l-8 3-8-3z"/><line x1="18" y1="9" x2="18" y2="28"/></g></svg>`,
+      accounting: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><g class="anim-float"><rect x="10" y="7" width="16" height="22" rx="3"/><line x1="14" y1="12" x2="22" y2="12"/><circle cx="14" cy="18" r="1" fill="currentColor"/><circle cx="18" cy="18" r="1" fill="currentColor"/><circle cx="22" cy="18" r="1" fill="currentColor"/><circle cx="14" cy="23" r="1" fill="currentColor"/><circle cx="18" cy="23" r="1" fill="currentColor"/><circle cx="22" cy="23" r="1" fill="currentColor"/></g></svg>`,
+      economics: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline class="anim-float" points="8,24 14,18 19,21 28,11"/><polyline class="anim-pulse" points="23,11 28,11 28,16"/></svg>`,
+      law: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><g class="anim-float"><path d="M12 10h12v16H12z"/><line x1="15" y1="15" x2="21" y2="15"/><line x1="15" y1="19" x2="21" y2="19"/></g></svg>`,
+      tech: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2"><g class="anim-spin"><circle cx="18" cy="18" r="5"/><path d="M18 7v3M18 26v3M7 18h3M26 18h3M10.2 10.2l2.1 2.1M23.7 23.7l2.1 2.1M25.8 10.2l-2.1 2.1M12.3 23.7l-2.1 2.1"/></g></svg>`,
+      cs: `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><g class="anim-pulse"><polyline points="14,13 9,18 14,23"/><polyline points="22,13 27,18 22,23"/><line x1="20" y1="11" x2="16" y2="25"/></g></svg>`
+    };
+    return svgs[subjectId] || svgs.math;
+  }
+
+  function getWeightedScore(teacher) {
+    const m = 10;
+    const C = 4.3;
+    const v = teacher.reviewCount || 0;
+    const R = teacher.ratingAvg || 0;
+    return (v / (v + m)) * R + (m / (v + m)) * C;
+  }
+
+  function showToast(message) {
+    const toast = document.getElementById("toast");
+    toast.textContent = message;
+    toast.classList.add("show");
+    setTimeout(() => toast.classList.remove("show"), 3400);
+  }
+
+  function applyLanguage() {
+    const dict = window.MADRASATI_I18N[state.lang] || window.MADRASATI_I18N.ar;
+    document.documentElement.lang = state.lang;
+    document.documentElement.dir = dict.dir;
+    document.title = dict.pageTitle;
+    document.getElementById("brand-title").textContent = dict.brandName;
+    const brandLink = document.querySelector(".site-header .brand-logo");
+    if (brandLink) brandLink.setAttribute("aria-label", dict.brandName);
+
+    document.querySelectorAll(".lang-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.lang === state.lang);
+    });
+
+    renderNav();
+    renderFooter();
+  }
+
+  function getRoute() {
+    const hash = window.location.hash || "#/";
+    const [path, queryStr] = hash.slice(1).split("?");
+    const params = new URLSearchParams(queryStr || "");
+    return { path: path || "/", params };
+  }
+
+  function navigate(hash) {
+    window.location.hash = hash;
+  }
+
+  function renderNav() {
+    const { path } = getRoute();
+    const nav = document.getElementById("main-nav");
+    const links = [
+      { href: "#/", key: "navHome", match: "/" },
+      { href: "#/search", key: "navSearch", match: "/search" },
+      { href: "#/pricing", key: "navPricing", match: "/pricing" },
+      { href: "#/dashboard", key: "navDashboard", match: "/dashboard" },
+      { href: "#/about", key: "navAbout", match: "/about" }
+    ];
+    const navHtml = links
+      .map(
+        (lItem) =>
+          `<a href="${lItem.href}" class="nav-link ${path === lItem.match ? "active" : ""}">${t(lItem.key)}</a>`
+      )
+      .join("");
+
+    const authHtml = state.currentUser
+      ? `<span class="badge badge-verified" style="margin-inline:4px; gap:6px;">
+           ${safeImgSrc(state.currentUser.photoUrl) ? `<img src="${safeImgSrc(state.currentUser.photoUrl)}" alt="" style="width:22px; height:22px; border-radius:50%; object-fit:cover;" />` : ""}
+           <span>${escapeHtml(state.currentUser.name)}</span>
+         </span>
+         <button type="button" class="btn btn-ghost btn-sm" id="nav-logout-btn">${t("logoutBtn")}</button>`
+      : `<a href="#/auth" class="btn btn-primary btn-sm ${path === "/auth" ? "active" : ""}">${t("navAuth")}</a>`;
+
+    nav.innerHTML = navHtml + authHtml;
+
+    const logoutBtn = document.getElementById("nav-logout-btn");
+    if (logoutBtn) {
+      logoutBtn.addEventListener("click", async () => {
+        await apiFetch("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
+        state.currentUser = null;
+        state.csrfToken = null;
+        saveState();
+        render();
+        navigate("#/");
+      });
+    }
+  }
+
+  function renderFooter() {
+    const footer = document.getElementById("site-footer");
+    footer.innerHTML = `
+      <div class="container">
+        <div class="footer-grid">
+          <div>
+            <div class="brand-logo" style="margin-bottom:10px;">
+              <img src="assets/logo.png" alt="${t("brandName")}" class="brand-logo-img" style="width:36px; height:36px;" />
+              <span>${t("brandName")}</span>
+            </div>
+            <p class="section-desc">${t("footerAbout")}</p>
+          </div>
+          <div>
+            <h4>${t("footerLinksTitle")}</h4>
+            <ul class="footer-links">
+              <li><a href="#/">${t("navHome")}</a></li>
+              <li><a href="#/search">${t("navSearch")}</a></li>
+              <li><a href="#/pricing">${t("navPricing")}</a></li>
+              <li><a href="#/dashboard">${t("navDashboard")}</a></li>
+            </ul>
+          </div>
+          <div>
+            <h4>${t("footerLegalTitle")}</h4>
+            <ul class="footer-links">
+              <li><a href="#/about">${t("footerPrivacy")}</a></li>
+              <li><a href="#/about">${t("footerTerms")}</a></li>
+              <li><a href="#/about">${t("footerContact")}</a></li>
+            </ul>
+          </div>
+          <div>
+            <h4>${t("navPricing")}</h4>
+            <p class="section-desc">${t("paymentPhaseNote")}</p>
+          </div>
+        </div>
+        <div class="footer-bottom">
+          <span>${t("copyright")}</span>
+          <span>Edahabia • CIB • Jitsi Meet</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderVerifiedBadge(status) {
+    if (status === "verified") return `<span class="badge badge-verified">${t("verifiedBadge")}</span>`;
+    if (status === "pending") return `<span class="badge badge-warning">${t("pendingBadge")}</span>`;
+    return `<span class="badge badge-neutral">${t("unverifiedBadge")}</span>`;
+  }
+
+  function renderTeacherCard(teacher) {
+    const primarySubj = teacher.subjects[0] || "math";
+    const subjTags = teacher.subjects
+      .map((sid) => {
+        const s = getSubject(sid);
+        return `<span class="badge badge-neutral"><strong>${s.symbol}</strong> ${s[state.lang]}</span>`;
+      })
+      .join("");
+    const levelTags = teacher.levels
+      .map((lid) => `<span class="badge badge-neutral">${getLevel(lid)[state.lang]}</span>`)
+      .join("");
+
+    return `
+      <article class="notebook-card teacher-card">
+        <div>
+          <div class="teacher-head">
+            <div class="subject-anim-box" aria-hidden="true">
+              ${safeImgSrc(teacher.photoUrl) ? `<img src="${safeImgSrc(teacher.photoUrl)}" alt="${escapeHtml(l(teacher.name))}" class="user-avatar-img" />` : getSubjectAnimSvg(primarySubj)}
+            </div>
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;">
+                <h3 class="teacher-name">${escapeHtml(l(teacher.name))}</h3>
+                ${renderVerifiedBadge(teacher.verified)}
+              </div>
+              <div class="teacher-meta">
+                <span>★ ${teacher.ratingAvg.toFixed(1)} (${teacher.reviewCount})</span>
+                <span>•</span>
+                <span>${escapeHtml(l(teacher.wilaya))}</span>
+              </div>
+            </div>
+          </div>
+
+          <p class="teacher-bio" style="margin-top:12px;">${escapeHtml(l(teacher.bio))}</p>
+
+          <div class="teacher-tags" style="margin-top:12px;">
+            ${subjTags}
+            ${levelTags}
+            ${teacher.trialAvailable ? `<span class="badge badge-gold">${t("trialBadge")}</span>` : ""}
+          </div>
+        </div>
+
+        <div class="teacher-footer">
+          <div>
+            <span class="price-tag">${teacher.priceDzd.toLocaleString()}</span>
+            <span class="price-unit">${t("perHour")}</span>
+          </div>
+          <a href="#/teacher?id=${teacher.id}" class="btn btn-soft btn-sm">${t("viewAndBook")}</a>
+        </div>
+      </article>
+    `;
+  }
+
+  /* ========================================================================
+     PAGE: HOME
+     ======================================================================== */
+  function renderHome() {
+    const subjectsOpts = window.MADRASATI_DATA.subjects
+      .map((s) => `<option value="${s.id}">${s.symbol} — ${s[state.lang]}</option>`)
+      .join("");
+    const levelsOpts = window.MADRASATI_DATA.levels
+      .map((lv) => `<option value="${lv.id}">${lv[state.lang]}</option>`)
+      .join("");
+
+    const sortedTeachers = [...state.teachers].sort((a, b) => {
+      if (state.topSort === "bookings") return b.bookingsCount - a.bookingsCount;
+      if (state.topSort === "newest") return b.createdAt.localeCompare(a.createdAt);
+      return getWeightedScore(b) - getWeightedScore(a);
+    });
+
+    const showcaseIds = ["math", "physics", "svt", "arabic", "tech", "cs"];
+
+    const app = document.getElementById("app");
+    app.innerHTML = `
+      <!-- Hero -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <div>
+            <div class="hero-eyebrow">
+              <span>✎</span>
+              <span>${t("heroEyebrow")}</span>
+            </div>
+            <h1 class="hero-title">${t("heroTitle")}</h1>
+            <p class="hero-subtitle">${t("heroSubtitle")}</p>
+
+            <form class="hero-search-box" id="hero-search-form">
+              <select class="form-control" id="hero-subject" aria-label="${t("searchSubjectPlaceholder")}">
+                <option value="">${t("searchSubjectPlaceholder")}</option>
+                ${subjectsOpts}
+              </select>
+              <select class="form-control" id="hero-level" aria-label="${t("searchLevelPlaceholder")}">
+                <option value="">${t("searchLevelPlaceholder")}</option>
+                ${levelsOpts}
+              </select>
+              <button type="submit" class="btn btn-primary">${t("searchBtn")}</button>
+            </form>
+
+            <div class="hero-ctas">
+              <a href="#/search" class="btn btn-secondary">${t("ctaFindTeacher")}</a>
+              <a href="#/auth" class="btn btn-ghost">${t("ctaJoinTeacher")}</a>
+            </div>
+          </div>
+
+          <div class="hero-visual-card">
+            <div class="commute-compare">
+              <div class="compare-item">
+                <span class="subject-symbol" style="background:var(--danger-bg); color:var(--danger-text);">✕</span>
+                <div>
+                  <strong>${t("commuteOldTitle")}</strong>
+                  <p class="section-desc" style="font-size:0.9rem; margin-top:4px;">${t("commuteOldDesc")}</p>
+                </div>
+              </div>
+              <div class="compare-item highlight">
+                <span class="subject-symbol">✓</span>
+                <div>
+                  <strong>${t("commuteNewTitle")}</strong>
+                  <p class="section-desc" style="font-size:0.9rem; margin-top:4px;">${t("commuteNewDesc")}</p>
+                </div>
+              </div>
+            </div>
+
+            <div style="margin-top:16px; font-size:0.88rem; font-weight:600; color:var(--text-secondary);">${t("showcaseTitle")}</div>
+            <div class="hero-subject-showcase">
+              ${showcaseIds
+                .map((sid) => {
+                  const sub = getSubject(sid);
+                  return `
+                    <div class="showcase-tile" data-subject="${sub.id}" role="button" tabindex="0">
+                      <div class="subject-anim-box" style="width:42px; height:42px;">${getSubjectAnimSvg(sub.id)}</div>
+                      <span>${sub[state.lang]}</span>
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Levels -->
+      <section class="section">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">${t("levelsTitle")}</h2>
+              <p class="section-desc">${t("levelsDesc")}</p>
+            </div>
+          </div>
+          <div class="grid-4">
+            ${window.MADRASATI_DATA.levels
+              .map(
+                (lvl) => `
+              <div class="level-card" data-level="${lvl.id}" tabindex="0" role="button">
+                <h3 style="margin:0 0 6px;">${lvl[state.lang]}</h3>
+                <p class="section-desc" style="font-size:0.9rem;">${lvl.grades[state.lang]}</p>
+              </div>
+            `
+              )
+              .join("")}
+          </div>
+        </div>
+      </section>
+
+      <!-- Subjects -->
+      <section class="section">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">${t("subjectsTitle")}</h2>
+              <p class="section-desc">${t("subjectsDesc")}</p>
+            </div>
+          </div>
+          <div class="subjects-grid">
+            ${window.MADRASATI_DATA.subjects
+              .map(
+                (sub) => `
+              <div class="subject-card" data-subject="${sub.id}" tabindex="0" role="button">
+                <span class="subject-anim-box">${getSubjectAnimSvg(sub.id)}</span>
+                <strong>${sub[state.lang]}</strong>
+              </div>
+            `
+              )
+              .join("")}
+          </div>
+        </div>
+      </section>
+
+      <!-- Top Rated Teachers -->
+      <section class="section">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">${t("topRatedTitle")}</h2>
+              <p class="section-desc">${t("topRatedDesc")}</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn btn-sm ${state.topSort === "rating" ? "btn-primary" : "btn-secondary"}" data-sort="rating">${t("sortTopRated")}</button>
+              <button class="btn btn-sm ${state.topSort === "bookings" ? "btn-primary" : "btn-secondary"}" data-sort="bookings">${t("sortMostBooked")}</button>
+              <button class="btn btn-sm ${state.topSort === "newest" ? "btn-primary" : "btn-secondary"}" data-sort="newest">${t("sortNewest")}</button>
+            </div>
+          </div>
+          <div class="grid-3">
+            ${sortedTeachers.slice(0, 3).map(renderTeacherCard).join("")}
+          </div>
+        </div>
+      </section>
+
+      <!-- Reviews -->
+      <section class="section">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">${t("reviewsTitle")}</h2>
+              <p class="section-desc">${t("reviewsDesc")}</p>
+            </div>
+          </div>
+          <div class="grid-3">
+            ${state.reviews
+              .map(
+                (rev) => `
+              <div class="surface-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                  <strong>${l(rev.authorName)}</strong>
+                  <span class="badge ${rev.authorType === "parent" ? "badge-gold" : "badge-verified"}">
+                    ${rev.authorType === "parent" ? t("roleParent") : t("roleStudent")}
+                  </span>
+                </div>
+                <div style="color:#B9770E; margin-bottom:8px;">${"★".repeat(rev.rating)}</div>
+                <p style="margin:0; color:var(--text-secondary); font-size:0.95rem;">"${l(rev.comment)}"</p>
+              </div>
+            `
+              )
+              .join("")}
+          </div>
+        </div>
+      </section>
+
+      <!-- How It Works -->
+      <section class="section">
+        <div class="container">
+          <div class="ruled-callout">
+            <h2 class="section-title" style="margin-bottom:20px;">${t("howItWorksTitle")}</h2>
+            <div class="grid-3">
+              <div>
+                <h3>${t("step1Title")}</h3>
+                <p class="section-desc">${t("step1Desc")}</p>
+              </div>
+              <div>
+                <h3>${t("step2Title")}</h3>
+                <p class="section-desc">${t("step2Desc")}</p>
+              </div>
+              <div>
+                <h3>${t("step3Title")}</h3>
+                <p class="section-desc">${t("step3Desc")}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    document.getElementById("hero-search-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      state.filters.subject = document.getElementById("hero-subject").value;
+      state.filters.level = document.getElementById("hero-level").value;
+      saveState();
+      navigate("#/search");
+    });
+
+    app.querySelectorAll("[data-level]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.filters.level = el.dataset.level;
+        saveState();
+        navigate("#/search");
+      });
+    });
+
+    app.querySelectorAll("[data-subject]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.filters.subject = el.dataset.subject;
+        saveState();
+        navigate("#/search");
+      });
+    });
+
+    app.querySelectorAll("[data-sort]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.topSort = btn.dataset.sort;
+        saveState();
+        renderHome();
+      });
+    });
+  }
+
+  /* ========================================================================
+     PAGE: SEARCH
+     ======================================================================== */
+  function renderSearch() {
+    const f = state.filters;
+    const filtered = state.teachers.filter((teacher) => {
+      if (f.subject && !teacher.subjects.includes(f.subject)) return false;
+      if (f.level && !teacher.levels.includes(f.level)) return false;
+      if (f.language && !teacher.languages.includes(f.language)) return false;
+      if (f.mode && !teacher.mode.includes(f.mode)) return false;
+      if (f.maxPrice && teacher.priceDzd > Number(f.maxPrice)) return false;
+      if (f.verifiedOnly && teacher.verified !== "verified") return false;
+      return true;
+    });
+
+    const app = document.getElementById("app");
+    app.innerHTML = `
+      <section class="section">
+        <div class="container search-layout">
+          <aside class="surface-card filter-panel">
+            <h2 style="margin-top:0; font-size:1.2rem;">${t("filterTitle")}</h2>
+
+            <div class="form-group">
+              <label class="form-label" for="f-subject">${t("filterSubject")}</label>
+              <select class="form-control" id="f-subject">
+                <option value="">${t("allOption")}</option>
+                ${window.MADRASATI_DATA.subjects.map((s) => `<option value="${s.id}" ${f.subject === s.id ? "selected" : ""}>${s.symbol} ${s[state.lang]}</option>`).join("")}
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="f-level">${t("filterLevel")}</label>
+              <select class="form-control" id="f-level">
+                <option value="">${t("allOption")}</option>
+                ${window.MADRASATI_DATA.levels.map((lv) => `<option value="${lv.id}" ${f.level === lv.id ? "selected" : ""}>${lv[state.lang]}</option>`).join("")}
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="f-lang">${t("filterLang")}</label>
+              <select class="form-control" id="f-lang">
+                <option value="">${t("allOption")}</option>
+                <option value="ar" ${f.language === "ar" ? "selected" : ""}>${t("langAr")}</option>
+                <option value="fr" ${f.language === "fr" ? "selected" : ""}>${t("langFr")}</option>
+                <option value="en" ${f.language === "en" ? "selected" : ""}>${t("langEn")}</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="f-mode">${t("filterMode")}</label>
+              <select class="form-control" id="f-mode">
+                <option value="">${t("allOption")}</option>
+                <option value="remote" ${f.mode === "remote" ? "selected" : ""}>${t("modeRemote")}</option>
+                <option value="in_person" ${f.mode === "in_person" ? "selected" : ""}>${t("modeInPerson")}</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="f-price">${t("filterMaxPrice")}: <strong>${f.maxPrice}</strong></label>
+              <input type="range" id="f-price" min="600" max="2500" step="100" value="${f.maxPrice}" />
+            </div>
+
+            <div class="form-group" style="flex-direction:row; align-items:center; gap:8px;">
+              <input type="checkbox" id="f-verified" ${f.verifiedOnly ? "checked" : ""} style="width:20px; height:20px;" />
+              <label for="f-verified" class="form-label" style="margin:0;">${t("filterVerifiedOnly")}</label>
+            </div>
+
+            <button type="button" class="btn btn-secondary" id="f-reset" style="width:100%;">${t("filterReset")}</button>
+          </aside>
+
+          <div>
+            <div class="section-header" style="margin-bottom:18px;">
+              <h1 class="section-title" style="margin:0;">${filtered.length} ${t("resultsCount")}</h1>
+            </div>
+            ${
+              filtered.length === 0
+                ? `<div class="surface-card"><p>${t("noResults")}</p></div>`
+                : `<div class="grid-2">${filtered.map(renderTeacherCard).join("")}</div>`
+            }
+          </div>
+        </div>
+      </section>
+    `;
+
+    ["f-subject", "f-level", "f-lang", "f-mode", "f-price", "f-verified"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", () => {
+        state.filters = {
+          subject: document.getElementById("f-subject").value,
+          level: document.getElementById("f-level").value,
+          language: document.getElementById("f-lang").value,
+          mode: document.getElementById("f-mode").value,
+          maxPrice: Number(document.getElementById("f-price").value),
+          verifiedOnly: document.getElementById("f-verified").checked
+        };
+        saveState();
+        renderSearch();
+      });
+    });
+
+    document.getElementById("f-reset").addEventListener("click", () => {
+      state.filters = { subject: "", level: "", language: "", mode: "", maxPrice: 2500, verifiedOnly: false };
+      saveState();
+      renderSearch();
+    });
+  }
+
+  /* ========================================================================
+     PAGE: TEACHER PROFILE & BOOKING
+     ======================================================================== */
+  function renderTeacherProfile(id) {
+    const teacher = getTeacher(id);
+    const primarySubj = teacher.subjects[0] || "math";
+    const teacherReviews = state.reviews.filter((r) => r.teacherId === teacher.id);
+    const certs = l(teacher.certificates) || [];
+    state.selectedSlotId = null;
+
+    const app = document.getElementById("app");
+    app.innerHTML = `
+      <section class="section">
+        <div class="container">
+          <a href="#/search" class="btn btn-ghost btn-sm" style="margin-bottom:16px;">← ${t("backToSearch")}</a>
+
+          <div class="teacher-profile-grid">
+            <div class="notebook-card">
+              <div class="teacher-head">
+                <div class="subject-anim-box" style="width:68px; height:68px;" aria-hidden="true">
+                  ${teacher.photoUrl ? `<img src="${teacher.photoUrl}" alt="${l(teacher.name)}" class="user-avatar-img" />` : getSubjectAnimSvg(primarySubj)}
+                </div>
+                <div>
+                  <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                    <h1 style="margin:0; font-size:1.5rem;">${l(teacher.name)}</h1>
+                    ${renderVerifiedBadge(teacher.verified)}
+                  </div>
+                  <div class="teacher-meta" style="margin-top:6px;">
+                    <span>★ ${teacher.ratingAvg.toFixed(1)} (${teacher.reviewCount})</span>
+                    <span>•</span>
+                    <span>${l(teacher.wilaya)}</span>
+                    <span>•</span>
+                    <span>${teacher.languages.map((lng) => t("lang" + lng.charAt(0).toUpperCase() + lng.slice(1))).join(" / ")}</span>
+                  </div>
+                </div>
+              </div>
+
+              <p style="margin:18px 0; font-size:1.02rem;">${l(teacher.bio)}</p>
+
+              <div class="teacher-tags" style="margin-bottom:20px;">
+                ${teacher.subjects.map((sid) => { const s = getSubject(sid); return `<span class="badge badge-neutral"><strong>${s.symbol}</strong> ${s[state.lang]}</span>`; }).join("")}
+                ${teacher.levels.map((lid) => `<span class="badge badge-neutral">${getLevel(lid)[state.lang]}</span>`).join("")}
+              </div>
+
+              <h3 style="margin-bottom:8px;">${t("certificatesTitle")}</h3>
+              <ul style="margin:0 0 22px; padding-inline-start:20px; color:var(--text-secondary);">
+                ${certs.map((c) => `<li>${c}</li>`).join("")}
+              </ul>
+
+              <h3 style="margin-bottom:10px;">${t("reviewsTitle")} (${teacherReviews.length})</h3>
+              ${
+                teacherReviews.length === 0
+                  ? `<p class="section-desc">—</p>`
+                  : teacherReviews
+                      .map(
+                        (r) => `
+                  <div class="surface-card" style="margin-bottom:12px; padding:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <strong>${l(r.authorName)}</strong>
+                      <span class="badge ${r.authorType === "parent" ? "badge-gold" : "badge-verified"}">
+                        ${r.authorType === "parent" ? t("roleParent") : t("roleStudent")}
+                      </span>
+                    </div>
+                    <div style="color:#B9770E; margin:4px 0;">${"★".repeat(r.rating)}</div>
+                    <p style="margin:0;">${l(r.comment)}</p>
+                    ${r.teacherReply ? `<p style="margin:8px 0 0; font-size:0.9rem; color:var(--primary-hover);"><strong>${l(teacher.name)}:</strong> ${l(r.teacherReply)}</p>` : ""}
+                  </div>
+                `
+                      )
+                      .join("")
+              }
+            </div>
+
+            <div class="surface-card">
+              <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+                <span class="price-tag" style="font-size:1.4rem;">${teacher.priceDzd.toLocaleString()} <span class="price-unit">${t("perHour")}</span></span>
+                ${teacher.trialAvailable ? `<span class="badge badge-gold">${l(teacher.trialLabel)}</span>` : ""}
+              </div>
+
+              <h3 style="margin:0 0 12px; font-size:1.05rem;">${t("availabilityTitle")}</h3>
+              <div class="slot-grid" id="slot-grid" style="margin-bottom:18px;">
+                ${teacher.slots
+                  .map((slot) => {
+                    const isTaken = state.bookings.some(
+                      (b) => b.teacherId === teacher.id && b.slotId === slot.id && b.status !== "cancelled"
+                    );
+                    return `<button type="button" class="slot-btn" data-slot-id="${slot.id}" ${isTaken ? "disabled style='opacity:0.55; cursor:not-allowed;'" : ""}>${l(slot)}${isTaken ? ` (${t("slotBookedLabel")})` : ""}</button>`;
+                  })
+                  .join("")}
+              </div>
+
+              <button type="button" class="btn btn-primary" id="open-booking-btn" style="width:100%;">${t("bookNow")}</button>
+              <p class="section-desc" style="font-size:0.84rem; margin-top:12px;">${t("paymentPhaseNote")}</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    app.querySelectorAll(".slot-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        app.querySelectorAll(".slot-btn").forEach((b) => b.classList.remove("selected"));
+        btn.classList.add("selected");
+        state.selectedSlotId = btn.dataset.slotId;
+      });
+    });
+
+    document.getElementById("open-booking-btn").addEventListener("click", () => {
+      if (!state.currentUser) {
+        state.pendingBookingRedirect = `#/teacher?id=${teacher.id}`;
+        saveState();
+        showToast(t("loginRequiredBooking"));
+        navigate("#/auth");
+        return;
+      }
+      if (!state.selectedSlotId) {
+        showToast(t("selectSlotPrompt"));
+        return;
+      }
+      openBookingModal(teacher, state.selectedSlotId);
+    });
+  }
+
+  function openBookingModal(teacher, slotId) {
+    const modal = document.getElementById("booking-modal");
+    const content = document.getElementById("booking-modal-content");
+    const bookingFee = 200;
+    const cur = t("currency");
+    const slotText = getSlotLabel(teacher, slotId);
+
+    content.innerHTML = `
+      <h2 id="booking-modal-title" style="margin-top:0;">${t("confirmBookingTitle")}</h2>
+      <p class="section-desc" style="margin-bottom:16px;">${l(teacher.name)} — <strong>${slotText}</strong></p>
+
+      <div class="form-group">
+        <label class="form-label" for="b-student">${t("selectStudentLabel")}</label>
+        <select class="form-control" id="b-student">
+          ${state.children.map((c, idx) => `<option value="${idx}">${l(c)}</option>`).join("")}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="b-session-type">${t("sessionTypeLabel")}</label>
+        <select class="form-control" id="b-session-type">
+          <option value="full">${t("fullSession")} (${teacher.priceDzd} ${cur})</option>
+          ${teacher.trialAvailable ? `<option value="trial">${t("trialSession")} (0 ${cur})</option>` : ""}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="b-payment-method">${t("paymentMethodLabel")}</label>
+        <select class="form-control" id="b-payment-method">
+          <option value="edahabia">${t("edahabiaOption")}</option>
+          <option value="cib">${t("cibOption")}</option>
+        </select>
+      </div>
+
+      <div class="surface-card" style="padding:16px; margin-bottom:16px;">
+        <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:8px;">
+          <span>${t("bookingFeeLabel")}</span>
+          <strong style="white-space:nowrap;">${bookingFee} ${cur}</strong>
+        </div>
+        <div style="display:flex; justify-content:space-between; gap:12px;">
+          <span>${t("teacherFeeLabel")}</span>
+          <strong id="b-teacher-fee" style="white-space:nowrap;">${teacher.priceDzd} ${cur}</strong>
+        </div>
+      </div>
+
+      <p class="section-desc" style="font-size:0.84rem; margin-bottom:18px;">${t("paymentPhaseNote")}</p>
+
+      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary" id="close-modal-btn">${t("cancelBtn")}</button>
+        <button type="button" class="btn btn-primary" id="confirm-pay-btn">${t("payAndConfirm")}</button>
+      </div>
+    `;
+
+    modal.classList.add("open");
+
+    document.getElementById("b-session-type").addEventListener("change", (e) => {
+      document.getElementById("b-teacher-fee").textContent =
+        e.target.value === "trial" ? `0 ${cur}` : `${teacher.priceDzd} ${cur}`;
+    });
+
+    document.getElementById("close-modal-btn").addEventListener("click", () => {
+      modal.classList.remove("open");
+    });
+
+    document.getElementById("confirm-pay-btn").addEventListener("click", async () => {
+      const sessionType = document.getElementById("b-session-type").value;
+      const studentIndex = Number(document.getElementById("b-student").value);
+      const paymentMethod = document.getElementById("b-payment-method").value;
+      const studentLabel = l(state.children[studentIndex] || state.children[0]);
+
+      const res = await apiFetch("/api/bookings", {
+        method: "POST",
+        body: JSON.stringify({
+          teacherId: teacher.id,
+          slotId,
+          subjectId: teacher.subjects[0],
+          studentLabel,
+          sessionType,
+          paymentMethod,
+          priceDzd: teacher.priceDzd
+        })
+      });
+
+      if (!res.ok) {
+        showToast(res.data.error || "Booking error");
+        return;
+      }
+
+      modal.classList.remove("open");
+      showToast(t("bookingSuccessMsg"));
+      await syncFromServer();
+      navigate("#/dashboard");
+    });
+  }
+
+  /* ========================================================================
+     PAGE: PRICING
+     ======================================================================== */
+  function renderPricing() {
+    const app = document.getElementById("app");
+    app.innerHTML = `
+      <section class="section">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <h1 class="section-title">${t("pricingTitle")}</h1>
+              <p class="section-desc">${t("pricingDesc")}</p>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="surface-card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <h2 style="margin:0;">${t("freePlanTitle")}</h2>
+                ${state.plan === "free" ? `<span class="badge badge-verified">${t("currentPlanBadge")}</span>` : ""}
+              </div>
+              <p class="price-tag" style="font-size:1.5rem; margin:14px 0;">${t("freePlanPrice")}</p>
+              <ul style="padding-inline-start:20px; color:var(--text-secondary); line-height:1.9;">
+                <li>${t("freeBullet1")}</li>
+                <li>${t("freeBullet2")}</li>
+                <li>${t("freeBullet3")}</li>
+              </ul>
+            </div>
+
+            <div class="notebook-card" style="border-color:var(--primary);">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <h2 style="margin:0;">${t("paidPlanTitle")}</h2>
+                ${state.plan === "paid" ? `<span class="badge badge-gold">${t("currentPlanBadge")}</span>` : ""}
+              </div>
+              <p class="price-tag" style="font-size:1.25rem; margin:14px 0 4px;">${t("paidPlanPriceStudent")}</p>
+              <p class="price-tag" style="font-size:1.25rem; margin:0 0 14px;">${t("paidPlanPriceTeacher")}</p>
+              <ul style="padding-inline-start:20px; color:var(--text-secondary); line-height:1.9; margin-bottom:20px;">
+                <li>${t("paidBullet1")}</li>
+                <li>${t("paidBullet2")}</li>
+                <li>${t("paidBullet3")}</li>
+              </ul>
+              <button type="button" class="btn btn-primary" id="upgrade-plan-btn">
+                ${state.plan === "paid" ? t("currentPlanBadge") : t("upgradeBtn")}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    document.getElementById("upgrade-plan-btn").addEventListener("click", () => {
+      state.plan = state.plan === "free" ? "paid" : "free";
+      saveState();
+      renderPricing();
+    });
+  }
+
+  /* ========================================================================
+     PAGE: DASHBOARD (Student/Parent, Teacher, Admin)
+     ======================================================================== */
+  function renderDashboard() {
+    const app = document.getElementById("app");
+    const quotaPct = Math.min(100, Math.round((state.monthlyBookingsUsed / state.monthlyBookingLimit) * 100));
+
+    const activeRole = state.currentUser ? state.currentUser.role : state.role;
+    let roleBody = "";
+
+    if (activeRole === "student") {
+      const filteredBookings = state.bookings.filter((b) => {
+        if (state.dashboardTab === "upcoming") return b.status === "paid" || b.status === "requested";
+        if (state.dashboardTab === "completed") return b.status === "completed";
+        return b.status === "cancelled" || b.status === "dispute";
+      });
+
+      roleBody = `
+        <div class="grid-3" style="margin-bottom:24px;">
+          <div class="surface-card">
+            <h3 style="margin-top:0;">${t("myProfileCardTitle")}</h3>
+            <div class="photo-upload-row" style="margin-bottom:12px;">
+              <div class="photo-preview-box" id="s-photo-preview">
+                ${state.currentUser && state.currentUser.photoUrl ? `<img src="${state.currentUser.photoUrl}" alt="" class="user-avatar-img" />` : "👤"}
+              </div>
+              <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                ${t("choosePhotoBtn")}
+                <input type="file" id="s-photo-input" accept="image/*" style="display:none;" />
+              </label>
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+              <label class="form-label" for="s-wa-input">${t("whatsappLabel")}</label>
+              <input type="tel" class="form-control" id="s-wa-input" value="${(state.currentUser && state.currentUser.whatsapp) || ""}" placeholder="${t("whatsappPlaceholder")}" />
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="s-save-profile-btn">${t("saveProfileBtn")}</button>
+          </div>
+
+          <div class="surface-card">
+            <h3 style="margin-top:0;">${t("quotaTitle")}</h3>
+            <p class="section-desc">${state.plan === "paid" ? t("paidPlanTitle") + " (∞)" : `${state.monthlyBookingsUsed} / ${state.monthlyBookingLimit}`}</p>
+            <div class="quota-bar-wrap"><div class="quota-bar-fill" style="width:${state.plan === "paid" ? 100 : quotaPct}%;"></div></div>
+            ${state.plan === "free" ? `<a href="#/pricing" class="btn btn-soft btn-sm">${t("upgradeBtn")}</a>` : ""}
+          </div>
+
+          <div class="surface-card">
+            <h3 style="margin-top:0;">${t("childrenTitle")}</h3>
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+              ${state.children.map((c) => `<span class="badge badge-neutral">${l(c)}</span>`).join("")}
+            </div>
+            <form id="add-child-form" style="display:flex; gap:8px;">
+              <input type="text" class="form-control" id="new-child-input" placeholder="${t("childPlaceholder")}" />
+              <button type="submit" class="btn btn-secondary btn-sm">${t("addChildBtn")}</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <h2 style="margin-top:0;">${t("mySessions")}</h2>
+          <div class="tabs">
+            <button class="tab-btn ${state.dashboardTab === "upcoming" ? "active" : ""}" data-tab="upcoming">${t("upcoming")}</button>
+            <button class="tab-btn ${state.dashboardTab === "completed" ? "active" : ""}" data-tab="completed">${t("completed")}</button>
+            <button class="tab-btn ${state.dashboardTab === "cancelled" ? "active" : ""}" data-tab="cancelled">${t("cancelled")}</button>
+          </div>
+
+          <div style="display:grid; gap:12px;">
+            ${
+              filteredBookings.length === 0
+                ? `<p class="section-desc">${t("noSessionsInTab")}</p>`
+                : filteredBookings
+                    .map((b) => {
+                      const tr = getTeacher(b.teacherId);
+                      const slotTxt = getSlotLabel(tr, b.slotId);
+                      return `
+              <div class="notebook-card" style="padding:18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                <div>
+                  <strong>${l(tr.name)}</strong> — <span class="badge badge-neutral">${getSubject(b.subjectId)[state.lang]}</span>
+                  <div class="section-desc" style="font-size:0.9rem; margin-top:4px;">${getStudentLabel(b)} • ${slotTxt} • <span class="badge badge-neutral">${t("status_" + b.status)}</span></div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  ${b.meetLink && b.status === "paid" ? `<a href="${b.meetLink}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t("joinMeeting")}</a>` : ""}
+                  ${b.status === "paid" && tr.whatsapp ? `<a href="${formatWaLink(tr.whatsapp)}" target="_blank" rel="noopener" class="btn whatsapp-btn btn-sm">${t("whatsappContactBtn")}</a>` : ""}
+                  ${b.status === "completed" ? `<button class="btn btn-soft btn-sm" data-rate="${b.id}">${t("rateSession")}</button>` : ""}
+                  ${b.status !== "dispute" && b.status !== "cancelled" ? `<button class="btn btn-danger btn-sm" data-dispute="${b.id}">${t("reportIssue")}</button>` : ""}
+                </div>
+              </div>
+            `;
+                    })
+                    .join("")
+            }
+          </div>
+        </div>
+      `;
+    } else if (activeRole === "teacher") {
+      const myTeacherId = (state.currentUser && state.currentUser.teacherId) || "t1";
+      const myTeacher = getTeacher(myTeacherId);
+      const requests = state.bookings.filter((b) => b.status === "requested");
+      roleBody = `
+        <div class="grid-2" style="margin-bottom:24px;">
+          <div class="surface-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+              <h2 style="margin:0;">${t("teacherProfileEditTitle")}</h2>
+              ${renderVerifiedBadge(myTeacher.verified)}
+            </div>
+            <div class="photo-upload-row" style="margin-bottom:14px;">
+              <div class="photo-preview-box" id="t-photo-preview">
+                ${myTeacher.photoUrl ? `<img src="${myTeacher.photoUrl}" alt="" class="user-avatar-img" />` : l(myTeacher.initials)}
+              </div>
+              <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                ${t("choosePhotoBtn")}
+                <input type="file" id="t-photo-input" accept="image/*" style="display:none;" />
+              </label>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="t-edit-wa">${t("whatsappLabel")}</label>
+              <input type="tel" class="form-control" id="t-edit-wa" value="${myTeacher.whatsapp || ""}" placeholder="${t("whatsappPlaceholder")}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="t-edit-price">${t("hourlyPriceLabel")}</label>
+              <input type="number" class="form-control" id="t-edit-price" value="${myTeacher.priceDzd}" min="400" max="5000" step="50" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="t-add-cert">${t("certUploadLabel")}</label>
+              <div style="display:flex; gap:8px;">
+                <input type="text" class="form-control" id="t-add-cert" placeholder="${t("certPlaceholder")}" />
+                <button type="button" class="btn btn-secondary btn-sm" id="t-add-cert-btn">${t("addBtn")}</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="t-add-slot">${t("addSlotLabel")}</label>
+              <div style="display:flex; gap:8px;">
+                <input type="text" class="form-control" id="t-add-slot" placeholder="${t("slotPlaceholder")}" />
+                <button type="button" class="btn btn-secondary btn-sm" id="t-add-slot-btn">${t("addBtn")}</button>
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="t-save-profile-btn">${t("saveProfileBtn")}</button>
+          </div>
+
+          <div class="surface-card">
+            <h2 style="margin-top:0;">${t("teacherRequestsTitle")}</h2>
+            ${
+              requests.length === 0
+                ? `<p class="section-desc">${t("noPendingRequests")}</p>`
+                : requests
+                    .map((b) => {
+                      const tr = getTeacher(b.teacherId);
+                      return `
+                <div class="notebook-card" style="padding:18px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                  <div>
+                    <strong>${getStudentLabel(b)}</strong> — ${getSubject(b.subjectId)[state.lang]}
+                    <div class="section-desc">${getSlotLabel(tr, b.slotId)}</div>
+                  </div>
+                  <div style="display:flex; gap:8px;">
+                    <button class="btn btn-primary btn-sm" data-accept="${b.id}">${t("acceptBtn")}</button>
+                    <button class="btn btn-danger btn-sm" data-reject="${b.id}">${t("rejectBtn")}</button>
+                  </div>
+                </div>
+              `;
+                    })
+                    .join("")
+            }
+          </div>
+        </div>
+      `;
+    } else {
+      const pendingTeachers = state.teachers.filter((tr) => tr.verified !== "verified");
+      const stats = state.ownerStats || { totalStudents: 0, totalTeachers: 0, totalBookings: 0, totalRevenueDzd: 0, recentUsers: [] };
+      roleBody = `
+        <div class="grid-4" style="margin-bottom:24px;">
+          <div class="surface-card">
+            <div class="section-desc">${t("roleStudent")}</div>
+            <div class="price-tag" style="font-size:1.6rem;">${stats.totalStudents}</div>
+          </div>
+          <div class="surface-card">
+            <div class="section-desc">${t("roleTeacher")}</div>
+            <div class="price-tag" style="font-size:1.6rem;">${stats.totalTeachers}</div>
+          </div>
+          <div class="surface-card">
+            <div class="section-desc">${t("mySessions")}</div>
+            <div class="price-tag" style="font-size:1.6rem;">${stats.totalBookings}</div>
+          </div>
+          <div class="surface-card">
+            <div class="section-desc">${t("bookingFeeLabel")}</div>
+            <div class="price-tag" style="font-size:1.6rem;">${stats.totalRevenueDzd} ${t("currency")}</div>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:24px;">
+          <div class="surface-card">
+            <h2 style="margin-top:0;">${t("adminVerifyTitle")}</h2>
+            ${
+              pendingTeachers.length === 0
+                ? `<p class="section-desc">${t("allTeachersVerified")}</p>`
+                : pendingTeachers
+                    .map(
+                      (tr) => `
+                <div class="notebook-card" style="padding:16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
+                  <div>
+                    <strong>${escapeHtml(l(tr.name))}</strong>
+                    <div class="section-desc">${escapeHtml(l(tr.wilaya))}</div>
+                  </div>
+                  <button class="btn btn-primary btn-sm" data-verify="${tr.id}">${t("approveVerify")}</button>
+                </div>
+              `
+                    )
+                    .join("")
+            }
+          </div>
+
+          <div class="surface-card">
+            <h2 style="margin-top:0;">${t("adminDisputesTitle")}</h2>
+            ${state.disputes
+              .map((d) => {
+                const tr = getTeacher(d.teacherId || d.teacher_id);
+                return `
+              <div class="notebook-card" style="padding:16px; margin-bottom:10px;">
+                <strong>${escapeHtml(d.bookingId || d.booking_id)}</strong> — ${escapeHtml(l(d.studentName || d.student_name))} / ${escapeHtml(l(tr.name))}
+                <p class="section-desc" style="margin:6px 0;">${escapeHtml(l(d.reason))}</p>
+                <span class="badge ${d.status === "frozen" ? "badge-danger" : "badge-verified"}">${t("status_" + d.status)}</span>
+                ${d.status === "frozen" ? `<button class="btn btn-soft btn-sm" data-resolve="${d.id}" style="margin-inline-start:8px;">${t("resolveDispute")}</button>` : ""}
+              </div>
+            `;
+              })
+              .join("")}
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <h2 style="margin-top:0;">🔒 ${t("footerPrivacy")}</h2>
+          <div style="display:grid; gap:10px;">
+            ${stats.recentUsers
+              .map(
+                (u) => `
+              <div class="notebook-card" style="padding:14px 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                  <strong>${escapeHtml(u.name)}</strong>
+                  <span class="badge badge-neutral" style="margin-inline-start:8px;" dir="ltr">${escapeHtml(u.maskedEmail)}</span>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <span class="badge badge-gold">${escapeHtml(u.role)}</span>
+                  <span class="badge badge-neutral">${escapeHtml(u.createdAt)}</span>
+                </div>
+              </div>
+            `
+              )
+              .join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    app.innerHTML = `
+      <section class="section">
+        <div class="container">
+          <div class="section-header">
+            <h1 class="section-title">${t("navDashboard")}</h1>
+            ${
+              state.currentUser
+                ? `<span class="badge badge-gold">${escapeHtml(state.currentUser.name)} — ${t("role" + activeRole.charAt(0).toUpperCase() + activeRole.slice(1))}</span>`
+                : `<a href="#/auth" class="btn btn-primary btn-sm">${t("navAuth")}</a>`
+            }
+          </div>
+          ${state.currentUser ? roleBody : `<div class="surface-card"><p class="section-desc">${t("loginRequiredBooking")}</p></div>`}
+        </div>
+      </section>
+    `;
+
+    app.querySelectorAll("[data-role]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.role = btn.dataset.role;
+        if (state.currentUser) {
+          state.currentUser.role = btn.dataset.role;
+        }
+        saveState();
+        renderDashboard();
+      });
+    });
+
+    const sPhotoInput = document.getElementById("s-photo-input");
+    if (sPhotoInput) {
+      sPhotoInput.addEventListener("change", (e) => {
+        compressImageFile(e.target.files[0], async (dataUrl) => {
+          const wa = document.getElementById("s-wa-input").value.trim();
+          await apiFetch("/api/profile", { method: "POST", body: JSON.stringify({ whatsapp: wa, photoUrl: dataUrl }) });
+          await syncFromServer();
+          showToast(t("profileSavedMsg"));
+        });
+      });
+      document.getElementById("s-save-profile-btn").addEventListener("click", async () => {
+        const wa = document.getElementById("s-wa-input").value.trim();
+        await apiFetch("/api/profile", { method: "POST", body: JSON.stringify({ whatsapp: wa }) });
+        await syncFromServer();
+        showToast(t("profileSavedMsg"));
+      });
+    }
+
+    const saveProfileBtn = document.getElementById("t-save-profile-btn");
+    if (saveProfileBtn) {
+      const myTeacherId = (state.currentUser && state.currentUser.teacherId) || "t1";
+      const myTeacher = getTeacher(myTeacherId);
+      const tPhotoInput = document.getElementById("t-photo-input");
+      if (tPhotoInput) {
+        tPhotoInput.addEventListener("change", (e) => {
+          compressImageFile(e.target.files[0], (dataUrl) => {
+            myTeacher.photoUrl = dataUrl;
+            if (state.currentUser) state.currentUser.photoUrl = dataUrl;
+            saveState();
+            renderNav();
+            renderDashboard();
+            showToast(t("profileSavedMsg"));
+          });
+        });
+      }
+      saveProfileBtn.addEventListener("click", () => {
+        const newPrice = Number(document.getElementById("t-edit-price").value);
+        const newWa = document.getElementById("t-edit-wa").value.trim();
+        if (newPrice >= 400) myTeacher.priceDzd = newPrice;
+        myTeacher.whatsapp = newWa;
+        if (state.currentUser) state.currentUser.whatsapp = newWa;
+        saveState();
+        showToast(t("profileSavedMsg"));
+      });
+      document.getElementById("t-add-cert-btn").addEventListener("click", () => {
+        const val = document.getElementById("t-add-cert").value.trim();
+        if (val) {
+          ["ar", "fr", "en"].forEach((lng) => {
+            if (!myTeacher.certificates[lng]) myTeacher.certificates[lng] = [];
+            myTeacher.certificates[lng].push(val);
+          });
+          document.getElementById("t-add-cert").value = "";
+          saveState();
+          showToast(t("profileSavedMsg"));
+        }
+      });
+      document.getElementById("t-add-slot-btn").addEventListener("click", () => {
+        const val = document.getElementById("t-add-slot").value.trim();
+        if (val) {
+          myTeacher.slots.push({ id: "s" + Date.now(), ar: val, fr: val, en: val });
+          document.getElementById("t-add-slot").value = "";
+          saveState();
+          showToast(t("profileSavedMsg"));
+        }
+      });
+    }
+
+    app.querySelectorAll("[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.dashboardTab = btn.dataset.tab;
+        saveState();
+        renderDashboard();
+      });
+    });
+
+    const addChildForm = document.getElementById("add-child-form");
+    if (addChildForm) {
+      addChildForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const val = document.getElementById("new-child-input").value.trim();
+        if (val) {
+          state.children.push({ ar: val, fr: val, en: val });
+          saveState();
+          renderDashboard();
+        }
+      });
+    }
+
+    app.querySelectorAll("[data-dispute]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const res = await apiFetch("/api/disputes", { method: "POST", body: JSON.stringify({ bookingId: btn.dataset.dispute }) });
+        if (res.ok) {
+          showToast(t("status_dispute"));
+          await syncFromServer();
+        }
+      });
+    });
+
+    app.querySelectorAll("[data-rate]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        showToast("★ 5/5");
+      });
+    });
+
+    app.querySelectorAll("[data-accept]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const b = state.bookings.find((x) => x.id === btn.dataset.accept);
+        if (b) {
+          b.status = "paid";
+          b.meetLink = `https://meet.jit.si/madrasati-${b.id}`;
+          saveState();
+          showToast(t("status_paid"));
+          renderDashboard();
+        }
+      });
+    });
+
+    app.querySelectorAll("[data-reject]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const b = state.bookings.find((x) => x.id === btn.dataset.reject);
+        if (b) {
+          b.status = "cancelled";
+          saveState();
+          renderDashboard();
+        }
+      });
+    });
+
+    app.querySelectorAll("[data-verify]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const res = await apiFetch("/api/admin/verify-teacher", { method: "POST", body: JSON.stringify({ teacherId: btn.dataset.verify }) });
+        if (res.ok) {
+          showToast(t("verifiedBadge"));
+          await syncFromServer();
+        }
+      });
+    });
+
+    app.querySelectorAll("[data-resolve]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const res = await apiFetch("/api/admin/resolve-dispute", { method: "POST", body: JSON.stringify({ disputeId: btn.dataset.resolve }) });
+        if (res.ok) {
+          await syncFromServer();
+        }
+      });
+    });
+  }
+
+  /* ========================================================================
+     PAGE: AUTHENTICATION (Phone & Gmail Registration / Login)
+     ======================================================================== */
+  function renderAuth() {
+    const app = document.getElementById("app");
+    const isReg = state.authMode === "register";
+    const selectedRole = state.authSelectedRole || "student";
+
+    const googleSvg = `
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+      </svg>
+    `;
+
+    app.innerHTML = `
+      <section class="section">
+        <div class="container">
+          <div class="auth-layout">
+            <!-- Left Academic Showcase Panel -->
+            <div class="auth-showcase">
+              <div>
+                <div style="display:flex; align-items:center; gap:12px; margin-bottom:20px;">
+                  <img src="assets/logo.png" alt="${t("brandName")}" style="width:48px; height:48px; border-radius:12px; background:#FFFFFF; padding:4px;" />
+                  <strong style="font-size:1.35rem;">${t("brandName")}</strong>
+                </div>
+                <div class="auth-showcase-badge">🔒 @gmail.com</div>
+                <h1 style="margin:16px 0 10px; font-size:1.65rem; line-height:1.35;">${t("authTitle")}</h1>
+                <p style="margin:0; opacity:0.9; font-size:0.95rem;">${t("gmailSecurityNote")}</p>
+              </div>
+
+              <ul class="auth-perks">
+                <li><span class="auth-perk-dot">✓</span><span>${t("commuteNewDesc")}</span></li>
+                <li><span class="auth-perk-dot">✓</span><span>${t("step2Desc")}</span></li>
+                <li><span class="auth-perk-dot">✓</span><span>${t("step3Desc")}</span></li>
+              </ul>
+            </div>
+
+            <!-- Right Gmail Registration & Login Card -->
+            <div class="auth-card">
+              <div class="tabs">
+                <button type="button" class="tab-btn ${isReg ? "active" : ""}" id="auth-tab-register">${t("tabRegister")}</button>
+                <button type="button" class="tab-btn ${!isReg ? "active" : ""}" id="auth-tab-login">${t("tabLogin")}</button>
+              </div>
+
+              <button type="button" class="google-btn" id="quick-gmail-btn">
+                ${googleSvg}
+                <span>${t("continueGmailBtn")}</span>
+              </button>
+
+              <div class="auth-divider"><span>@gmail.com</span></div>
+
+              <form id="auth-form">
+                ${
+                  isReg
+                    ? `<div class="form-group">
+                        <label class="form-label">${t("accountRoleLabel")}</label>
+                        <div class="role-picker">
+                          <button type="button" class="role-option ${selectedRole === "student" ? "selected" : ""}" data-pick-role="student">🎓 ${t("roleStudent")} / ${t("roleParent")}</button>
+                          <button type="button" class="role-option ${selectedRole === "teacher" ? "selected" : ""}" data-pick-role="teacher">📘 ${t("roleTeacher")}</button>
+                        </div>
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label" for="a-name">${t("fullNameLabel")}</label>
+                        <input type="text" class="form-control" id="a-name" placeholder="${t("fullNamePlaceholder")}" required />
+                      </div>`
+                    : ""
+                }
+
+                <div class="form-group">
+                  <label class="form-label" for="a-contact">${t("gmailLabel")}</label>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <input type="email" class="form-control" id="a-contact" placeholder="${t("gmailPlaceholder")}" style="flex:1; min-width:190px;" required />
+                    ${isReg ? `<button type="button" class="btn btn-soft btn-sm" id="send-otp-btn">${t("sendOtpBtn")}</button>` : ""}
+                  </div>
+                </div>
+
+                ${
+                  isReg
+                    ? `<div class="form-group">
+                        <label class="form-label" for="a-otp">${t("otpLabel")}</label>
+                        <input type="text" class="form-control" id="a-otp" placeholder="${t("otpPlaceholder")}" maxlength="6" required />
+                      </div>`
+                    : ""
+                }
+
+                <div class="form-group">
+                  <label class="form-label" for="a-password">${t("passwordLabel")}</label>
+                  <input type="password" class="form-control" id="a-password" placeholder="${t("passwordPlaceholder")}" required />
+                </div>
+
+                ${
+                  isReg
+                    ? `<div class="form-group">
+                        <label class="form-label" for="a-whatsapp">${t("whatsappLabel")}</label>
+                        <input type="tel" class="form-control" id="a-whatsapp" placeholder="${t("whatsappPlaceholder")}" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">${t("profilePhotoLabel")}</label>
+                        <div class="photo-upload-row">
+                          <div class="photo-preview-box" id="a-photo-preview">
+                            ${state.pendingAuthPhoto ? `<img src="${state.pendingAuthPhoto}" alt="" class="user-avatar-img" />` : "👤"}
+                          </div>
+                          <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                            ${t("choosePhotoBtn")}
+                            <input type="file" id="a-photo-input" accept="image/*" style="display:none;" />
+                          </label>
+                        </div>
+                      </div>`
+                    : ""
+                }
+
+                ${
+                  isReg && selectedRole === "teacher"
+                    ? `<div id="teacher-extra-fields">
+                        <div class="grid-2" style="gap:12px;">
+                          <div class="form-group">
+                            <label class="form-label" for="a-wilaya">${t("wilayaLabel")}</label>
+                            <input type="text" class="form-control" id="a-wilaya" value="${state.lang === "ar" ? "الجزائر العاصمة" : "Alger"}" />
+                          </div>
+                          <div class="form-group">
+                            <label class="form-label" for="a-price">${t("hourlyPriceLabel")}</label>
+                            <input type="number" class="form-control" id="a-price" value="1200" min="500" max="5000" step="50" />
+                          </div>
+                        </div>
+                        <div class="form-group">
+                          <label class="form-label" for="a-subject">${t("subjectLabel")}</label>
+                          <select class="form-control" id="a-subject">
+                            ${window.MADRASATI_DATA.subjects.map((s) => `<option value="${s.id}">${s.symbol} — ${s[state.lang]}</option>`).join("")}
+                          </select>
+                        </div>
+                      </div>`
+                    : !isReg
+                      ? `<div style="margin-bottom:14px;">
+                          <button type="button" class="btn btn-ghost btn-sm" id="forgot-pw-btn">${t("forgotPasswordLink")}</button>
+                        </div>`
+                      : ""
+                }
+
+                <button type="submit" class="btn btn-primary" style="width:100%;">${isReg ? t("registerSubmitBtn") : t("loginSubmitBtn")}</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    document.getElementById("auth-tab-register").addEventListener("click", () => {
+      state.authMode = "register";
+      renderAuth();
+    });
+    document.getElementById("auth-tab-login").addEventListener("click", () => {
+      state.authMode = "login";
+      renderAuth();
+    });
+
+    app.querySelectorAll("[data-pick-role]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.authSelectedRole = btn.dataset.pickRole;
+        renderAuth();
+      });
+    });
+
+    const forgotBtn = document.getElementById("forgot-pw-btn");
+    if (forgotBtn) {
+      forgotBtn.addEventListener("click", () => showToast(t("resetSentMsg")));
+    }
+
+    const quickGmailBtn = document.getElementById("quick-gmail-btn");
+    if (quickGmailBtn) {
+      quickGmailBtn.addEventListener("click", () => {
+        const gmailUser = {
+          id: "u" + Date.now(),
+          name: state.lang === "ar" ? "حساب Gmail" : "Compte Gmail",
+          contact: "user.madrasati@gmail.com",
+          method: "gmail",
+          role: selectedRole
+        };
+        state.currentUser = gmailUser;
+        state.role = selectedRole;
+        saveState();
+        showToast(t("welcomeUserMsg"));
+        const target = state.pendingBookingRedirect || "#/dashboard";
+        state.pendingBookingRedirect = null;
+        navigate(target);
+      });
+    }
+
+    const aPhotoInput = document.getElementById("a-photo-input");
+    if (aPhotoInput) {
+      aPhotoInput.addEventListener("change", (e) => {
+        compressImageFile(e.target.files[0], (dataUrl) => {
+          state.pendingAuthPhoto = dataUrl;
+          const prev = document.getElementById("a-photo-preview");
+          if (prev) prev.innerHTML = `<img src="${dataUrl}" alt="" class="user-avatar-img" />`;
+        });
+      });
+    }
+
+    const sendOtpBtn = document.getElementById("send-otp-btn");
+    if (sendOtpBtn) {
+      sendOtpBtn.addEventListener("click", async () => {
+        const contact = document.getElementById("a-contact").value.trim();
+        if (!/^[^\s@]+@gmail\.com$/i.test(contact)) {
+          showToast(t("gmailOnlyMsg"));
+          return;
+        }
+        const res = await apiFetch("/api/auth/otp", { method: "POST", body: JSON.stringify({ email: contact }) });
+        if (!res.ok) {
+          showToast(res.data.error || t("gmailOnlyMsg"));
+          return;
+        }
+        state.gmailOtpSent = true;
+        showToast(`${t("otpSentMsg")} (${res.data.demoOtp})`);
+      });
+    }
+
+    document.getElementById("auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const contact = document.getElementById("a-contact").value.trim();
+      const password = document.getElementById("a-password").value;
+
+      if (!/^[^\s@]+@gmail\.com$/i.test(contact)) {
+        showToast(t("gmailOnlyMsg"));
+        return;
+      }
+      if (password.length < 6) {
+        showToast(t("invalidPasswordMsg"));
+        return;
+      }
+
+      if (isReg) {
+        const name = document.getElementById("a-name").value.trim();
+        const otpVal = (document.getElementById("a-otp")?.value || "").trim();
+        const whatsapp = (document.getElementById("a-whatsapp")?.value || "").trim();
+        const photoUrl = state.pendingAuthPhoto || "";
+        const res = await apiFetch("/api/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            name,
+            email: contact,
+            password,
+            otp: otpVal,
+            role: selectedRole,
+            whatsapp,
+            photoUrl,
+            wilaya: document.getElementById("a-wilaya")?.value.trim() || "الجزائر العاصمة",
+            subjectId: document.getElementById("a-subject")?.value || "math",
+            priceDzd: Number(document.getElementById("a-price")?.value || 1200)
+          })
+        });
+        if (!res.ok) {
+          showToast(res.data.error === "invalid_otp" ? t("invalidOtpMsg") : (res.data.error || t("wrongCredentialsMsg")));
+          return;
+        }
+        state.pendingAuthPhoto = null;
+        await syncFromServer();
+        showToast(t("welcomeUserMsg"));
+        const target = state.pendingBookingRedirect || "#/dashboard";
+        state.pendingBookingRedirect = null;
+        navigate(target);
+      } else {
+        const res = await apiFetch("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ email: contact, password })
+        });
+        if (!res.ok) {
+          showToast(t("wrongCredentialsMsg"));
+          return;
+        }
+        await syncFromServer();
+        showToast(t("welcomeUserMsg"));
+        const target = state.pendingBookingRedirect || "#/dashboard";
+        state.pendingBookingRedirect = null;
+        navigate(target);
+      }
+    });
+  }
+
+  /* ========================================================================
+     PAGE: ABOUT & TRUST
+     ======================================================================== */
+  function renderAbout() {
+    const app = document.getElementById("app");
+    app.innerHTML = `
+      <section class="section">
+        <div class="container">
+          <div class="ruled-callout">
+            <h1 class="section-title">${t("navAbout")} — ${t("brandName")}</h1>
+            <p class="hero-subtitle">${t("heroSubtitle")}</p>
+            <div class="grid-2" style="margin-top:24px;">
+              <div class="surface-card">
+                <h3>${t("footerPrivacy")}</h3>
+                <p class="section-desc">${t("footerAbout")}</p>
+              </div>
+              <div class="surface-card">
+                <h3>${t("footerTerms")}</h3>
+                <p class="section-desc">${t("paymentPhaseNote")}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function render() {
+    document.getElementById("main-nav").classList.remove("open");
+    document.getElementById("booking-modal").classList.remove("open");
+    applyLanguage();
+    const { path, params } = getRoute();
+    if (path === "/search") renderSearch();
+    else if (path === "/teacher") renderTeacherProfile(params.get("id"));
+    else if (path === "/pricing") renderPricing();
+    else if (path === "/dashboard") renderDashboard();
+    else if (path === "/auth") renderAuth();
+    else if (path === "/about") renderAbout();
+    else renderHome();
+  }
+
+  window.addEventListener("hashchange", render);
+
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.lang = btn.dataset.lang;
+      saveState();
+      render();
+    });
+  });
+
+  document.getElementById("mobile-menu-btn").addEventListener("click", () => {
+    document.getElementById("main-nav").classList.toggle("open");
+  });
+
+  document.getElementById("booking-modal").addEventListener("click", (e) => {
+    if (e.target.id === "booking-modal") {
+      e.target.classList.remove("open");
+    }
+  });
+
+  render();
+  syncFromServer();
+})();

@@ -195,7 +195,8 @@ window.MADRASATI_I18N = {
     profilePhotoLabel: "الصورة الشخصية (اختياري)",
     choosePhotoBtn: "اختر صورة شخصية",
     myProfileCardTitle: "ملفي الشخصي والواتساب",
-    whatsappContactBtn: "تواصل عبر واتساب"
+    whatsappContactBtn: "تواصل عبر واتساب",
+    googleClientMissingMsg: "لتفعيل نافذة Google الرسمية، أضف Google Client ID في الكود؛ حاليًا أدخل بريدك @gmail.com أدناه."
   },
   fr: {
     dir: "ltr",
@@ -388,7 +389,8 @@ window.MADRASATI_I18N = {
     profilePhotoLabel: "Photo de profil (optionnel)",
     choosePhotoBtn: "Choisir une photo",
     myProfileCardTitle: "Mon profil & WhatsApp",
-    whatsappContactBtn: "Contacter sur WhatsApp"
+    whatsappContactBtn: "Contacter sur WhatsApp",
+    googleClientMissingMsg: "Pour activer la fenêtre Google officielle, ajoutez votre Google Client ID ; sinon saisissez votre @gmail.com ci-dessous."
   },
   en: {
     dir: "ltr",
@@ -581,6 +583,7 @@ window.MADRASATI_I18N = {
     profilePhotoLabel: "Profile Photo (optional)",
     choosePhotoBtn: "Choose Photo",
     myProfileCardTitle: "My Profile & WhatsApp",
-    whatsappContactBtn: "Chat on WhatsApp"
+    whatsappContactBtn: "Chat on WhatsApp",
+    googleClientMissingMsg: "To enable the official Google popup, add your Google Client ID; otherwise enter your @gmail.com below."
   }
 };

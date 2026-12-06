@@ -1,11 +1,10 @@
 /**
  * Vercel Serverless Function: SATIM (CIB) & Algérie Poste (Edahabia) Checkout Init
- * Phase 1 (Section 14): Collects fixed platform booking fee (200 DZD) or subscription fee.
- * Requires environment variables in Vercel:
- *   PAYMENT_MODE=sandbox | live
- *   CIB_MERCHANT_ID, CIB_SECRET_KEY, EDAHABIA_API_KEY
+ * Controlled by PAYMENT_PHASE=1 (booking fee only; lesson price paid directly to teacher).
+ * Enforces idempotencyKey on payment records; booking stays pending_payment until signed webhook.
  */
 import crypto from "crypto";
+import { getSql, ensureBookingsTable } from "../_db.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -13,46 +12,58 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { bookingId, method = "edahabia", amountDzd = 200, returnUrl } = req.body || {};
+    const paymentPhase = Number(process.env.PAYMENT_PHASE || "1");
+    const { bookingId, method = "edahabia", idempotencyKey } = req.body || {};
     if (!bookingId || !["edahabia", "cib"].includes(method)) {
       return res.status(400).json({ error: "Invalid bookingId or payment method" });
     }
 
-    const mode = process.env.PAYMENT_MODE || "sandbox";
-    const orderId = `MDR_${bookingId}_${Date.now()}`;
+    // Phase 1 collects ONLY the fixed platform booking fee (200 DZD)
+    const amountDzd = 200;
+    const idemKey = String(idempotencyKey || `idem_${bookingId}_${method}`).slice(0, 120);
+    const sql = getSql();
 
-    if (mode === "live") {
-      const secret = method === "cib" ? process.env.CIB_SECRET_KEY : process.env.EDAHABIA_API_KEY;
-      if (!secret) {
-        return res.status(503).json({
-          error: "gateway_not_configured",
-          message: "Please configure CIB_SECRET_KEY / EDAHABIA_API_KEY in Vercel Environment Variables."
+    if (sql) {
+      await ensureBookingsTable(sql);
+      const existing = await sql`SELECT order_id, status FROM payments WHERE idempotency_key = ${idemKey} LIMIT 1`;
+      if (existing.length > 0) {
+        return res.status(200).json({
+          paymentPhase,
+          orderId: existing[0].order_id,
+          method,
+          amountDzd,
+          status: existing[0].status,
+          idempotent: true
         });
       }
-      // Signature ready for SATIM / Algérie Poste API registration
-      const signature = crypto
-        .createHmac("sha256", secret)
-        .update(`${orderId}|${amountDzd}|DZD`)
-        .digest("hex");
-
-      return res.status(200).json({
-        mode: "live",
-        orderId,
-        method,
-        amountDzd,
-        signature,
-        status: "pending_gateway_redirect"
-      });
     }
 
-    // Sandbox response for testing before merchant keys are issued
+    const orderId = `MDR_${bookingId}_${crypto.randomBytes(4).toString("hex")}`;
+    if (sql) {
+      await sql`
+        INSERT INTO payments (order_id, idempotency_key, booking_id, amount_dzd, method, status, payment_phase)
+        VALUES (${orderId}, ${idemKey}, ${bookingId}, ${amountDzd}, ${method}, 'pending', ${paymentPhase})
+      `;
+    }
+
+    const mode = process.env.PAYMENT_MODE || "sandbox";
+    const secret = method === "cib" ? process.env.CIB_SECRET_KEY : process.env.EDAHABIA_API_KEY;
+    if (mode === "live" && !secret) {
+      return res.status(503).json({ error: "gateway_not_configured" });
+    }
+
+    const signature = secret
+      ? crypto.createHmac("sha256", secret).update(`${orderId}|${amountDzd}|DZD`).digest("hex")
+      : null;
+
     return res.status(200).json({
-      mode: "sandbox",
+      paymentPhase,
+      mode,
       orderId,
       method,
       amountDzd,
-      returnUrl: returnUrl || "https://madrasati-xvcy.vercel.app/#/dashboard",
-      status: "paid_sandbox"
+      signature,
+      status: "pending_gateway_redirect"
     });
   } catch (err) {
     return res.status(500).json({ error: "Internal server error" });

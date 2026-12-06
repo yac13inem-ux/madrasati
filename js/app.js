@@ -26,6 +26,19 @@
     bookings: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialBookings)),
     disputes: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialDisputes)),
     verificationAuditLog: [],
+    directAds: [
+      {
+        id: "ad1",
+        title: {
+          ar: "مكتبة النجاح — كتب ومراجع الباكالوريا الرسمية",
+          fr: "Librairie Ennadjah — Annales et manuels BAC",
+          en: "Ennadjah Bookstore — Official BAC Guides"
+        },
+        target: "search",
+        monthlyPriceDzd: 8000,
+        minorSafeReviewed: true
+      }
+    ],
     topSort: "rating",
     dashboardTab: "upcoming",
     filters: {
@@ -443,7 +456,10 @@
             <div style="flex:1; min-width:0;">
               <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;">
                 <h3 class="teacher-name">${escapeHtml(l(teacher.name))}</h3>
-                ${renderVerifiedBadge(teacher.verified)}
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  ${teacher.sponsored ? `<span class="badge badge-gold">${t("sponsoredBadgeLabel")}</span>` : ""}
+                  ${renderVerifiedBadge(teacher.verified)}
+                </div>
               </div>
               <div class="teacher-meta">
                 <span>★ ${teacher.ratingAvg.toFixed(1)} (${teacher.reviewCount})</span>
@@ -789,6 +805,26 @@
               <h1 class="section-title" style="margin:0;">${filtered.length} ${t("resultsCount")}</h1>
             </div>
             ${
+              state.directAds.filter((ad) => ad.minorSafeReviewed).length > 0
+                ? `<div style="display:grid; gap:10px; margin-bottom:18px;">
+                    ${state.directAds
+                      .filter((ad) => ad.minorSafeReviewed)
+                      .map(
+                        (ad) => `
+                      <div class="surface-card" style="padding:14px 18px; border-color:var(--accent-gold-border); background:var(--accent-gold-bg); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <div>
+                          <span class="badge badge-gold" style="border:1px solid var(--accent-gold-border);">${t("adBadgeLabel")}</span>
+                          <strong style="margin-inline-start:8px; color:var(--accent-gold-text);">${escapeHtml(l(ad.title))}</strong>
+                        </div>
+                        <span class="badge badge-neutral">${t("sponsoredBadgeLabel")}</span>
+                      </div>
+                    `
+                      )
+                      .join("")}
+                  </div>`
+                : ""
+            }
+            ${
               filtered.length === 0
                 ? `<div class="surface-card"><p>${t("noResults")}</p></div>`
                 : `<div class="grid-2">${filtered.map(renderTeacherCard).join("")}</div>`
@@ -1100,7 +1136,12 @@
             </div>
           </div>
 
-          <div class="grid-2">
+          <div class="ruled-callout" style="margin-bottom:24px;">
+            <h2 style="margin-top:0;">${t("launchCommissionTitle")}</h2>
+            <p class="section-desc" style="margin:0;">${t("launchCommissionDesc")}</p>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:24px;">
             <div class="surface-card">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                 <h2 style="margin:0;">${t("freePlanTitle")}</h2>
@@ -1125,10 +1166,23 @@
                 <li>${t("paidBullet1")}</li>
                 <li>${t("paidBullet2")}</li>
                 <li>${t("paidBullet3")}</li>
+                <li>${t("teacherAnalyticsBullet")}</li>
+                <li>${t("studentSaveTeachersBullet")}</li>
               </ul>
               <button type="button" class="btn btn-primary" id="upgrade-plan-btn">
                 ${state.plan === "paid" ? t("currentPlanBadge") : t("upgradeBtn")}
               </button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="surface-card">
+              <h3 style="margin-top:0;">🎯 ${t("examPacksTitle")}</h3>
+              <p class="section-desc" style="margin:0;">${t("examPacksDesc")}</p>
+            </div>
+            <div class="surface-card">
+              <h3 style="margin-top:0;">📢 ${t("adminAdsTitle")}</h3>
+              <p class="section-desc" style="margin:0;">${t("noAdsInPrivateNote")}</p>
             </div>
           </div>
         </div>
@@ -1346,6 +1400,13 @@
 
           <div class="surface-card">
             <h2 style="margin-top:0;">${t("teacherRequestsTitle")}</h2>
+            <div class="surface-card" style="padding:14px; margin-bottom:16px; border-color:var(--green-light); background:var(--green-light);">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+                <strong>🧾 ${t("monthlyInvoiceTitle")}</strong>
+                <span class="badge badge-verified">${t("firstMonthFreeBadge")}</span>
+              </div>
+              <p class="section-desc" style="margin:0; font-size:0.86rem;">${t("launchCommissionDesc")}</p>
+            </div>
             ${
               requests.length === 0
                 ? `<p class="section-desc">${t("noPendingRequests")}</p>`
@@ -1460,6 +1521,39 @@
             `;
               })
               .join("")}
+          </div>
+        </div>
+
+        <div class="surface-card" style="margin-bottom:24px;">
+          <h2 style="margin-top:0;">📢 ${t("adminAdsTitle")}</h2>
+          <p class="section-desc" style="margin-bottom:14px;">${t("noAdsInPrivateNote")}</p>
+          <form id="admin-add-ad-form" style="display:grid; gap:10px; margin-bottom:16px;">
+            <div class="grid-3" style="gap:10px;">
+              <input type="text" class="form-control" id="ad-title-input" placeholder="${t("adTitleLabel")}" required />
+              <select class="form-control" id="ad-target-input">
+                <option value="search">${t("navSearch")}</option>
+                <option value="subjects">${t("subjectsTitle")}</option>
+                <option value="levels">${t("levelsTitle")}</option>
+              </select>
+              <input type="number" class="form-control" id="ad-price-input" value="8000" min="1000" step="500" placeholder="${t("adPriceLabel")}" required />
+            </div>
+            <label style="display:flex; align-items:center; gap:8px; font-size:0.9rem; cursor:pointer;">
+              <input type="checkbox" id="ad-minor-safe" required style="width:18px; height:18px;" />
+              <span>${t("adMinorSafeCheck")}</span>
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;">${t("publishAdBtn")}</button>
+          </form>
+          <div style="display:grid; gap:8px;">
+            ${state.directAds.map((ad) => `
+              <div class="notebook-card" style="padding:12px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                  <span class="badge badge-gold">${t("adBadgeLabel")}</span>
+                  <strong style="margin-inline-start:8px;">${escapeHtml(l(ad.title))}</strong>
+                  <span class="section-desc" style="margin-inline-start:8px;">(${ad.monthlyPriceDzd} ${t("currency")})</span>
+                </div>
+                <button type="button" class="btn btn-danger btn-sm" data-del-ad="${escapeHtml(ad.id)}">×</button>
+              </div>
+            `).join("")}
           </div>
         </div>
 
@@ -1665,6 +1759,35 @@
       document.querySelectorAll("[data-del-slot]").forEach((delBtn) => {
         delBtn.addEventListener("click", () => {
           myTeacher.slots = myTeacher.slots.filter((sl) => sl.id !== delBtn.dataset.delSlot);
+          saveState();
+          renderDashboard();
+        });
+      });
+    }
+
+    const adminAdForm = document.getElementById("admin-add-ad-form");
+    if (adminAdForm) {
+      adminAdForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const titleTxt = document.getElementById("ad-title-input").value.trim();
+        const target = document.getElementById("ad-target-input").value;
+        const price = Number(document.getElementById("ad-price-input").value) || 8000;
+        const safe = document.getElementById("ad-minor-safe").checked;
+        if (!titleTxt || !safe) return;
+        state.directAds.unshift({
+          id: "ad_" + Date.now(),
+          title: { ar: titleTxt, fr: titleTxt, en: titleTxt },
+          target,
+          monthlyPriceDzd: price,
+          minorSafeReviewed: true
+        });
+        saveState();
+        renderDashboard();
+        showToast(t("publishAdBtn"));
+      });
+      document.querySelectorAll("[data-del-ad]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.directAds = state.directAds.filter((a) => a.id !== btn.dataset.delAd);
           saveState();
           renderDashboard();
         });

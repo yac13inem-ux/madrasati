@@ -1142,14 +1142,30 @@
               <h2 style="margin:0;">${t("teacherProfileEditTitle")}</h2>
               ${renderVerifiedBadge(myTeacher.verified)}
             </div>
+            ${myTeacher.verified !== "verified" ? `<div class="surface-card" style="padding:12px; margin-bottom:14px; border-color:var(--accent-gold-border); background:var(--accent-gold-bg); color:var(--accent-gold-text); font-size:0.88rem; font-weight:600;">${t("teacherPendingNotice")}</div>` : ""}
             <div class="photo-upload-row" style="margin-bottom:14px;">
               <div class="photo-preview-box" id="t-photo-preview">
-                ${myTeacher.photoUrl ? `<img src="${myTeacher.photoUrl}" alt="" class="user-avatar-img" />` : l(myTeacher.initials)}
+                ${safeImgSrc(myTeacher.photoUrl) ? `<img src="${safeImgSrc(myTeacher.photoUrl)}" alt="" class="user-avatar-img" />` : escapeHtml(l(myTeacher.initials))}
               </div>
               <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
                 ${t("choosePhotoBtn")}
                 <input type="file" id="t-photo-input" accept="image/*" style="display:none;" />
               </label>
+            </div>
+            <div class="form-group">
+              <label class="form-label">${t("teacherSubjectsEditLabel")}</label>
+              <div style="display:flex; flex-wrap:wrap; gap:8px; max-height:140px; overflow-y:auto; padding:8px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-white);">
+                ${window.MADRASATI_DATA.subjects.map((s) => `
+                  <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.86rem; cursor:pointer;">
+                    <input type="checkbox" class="t-subj-chk" value="${s.id}" ${myTeacher.subjects.includes(s.id) ? "checked" : ""} />
+                    <span>${escapeHtml(s.symbol)} ${escapeHtml(s[state.lang])}</span>
+                  </label>
+                `).join("")}
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="t-edit-iddoc">${t("teacherIdDocLabel")}</label>
+              <input type="text" class="form-control" id="t-edit-iddoc" value="${escapeHtml(myTeacher.idDoc || "")}" placeholder="${t("teacherIdDocPlaceholder")}" />
             </div>
             <div class="form-group">
               <label class="form-label" for="t-edit-wa">${t("whatsappLabel")}</label>
@@ -1238,7 +1254,7 @@
                   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                     <div>
                       <strong>${escapeHtml(l(tr.name))}</strong>
-                      <div class="section-desc">${escapeHtml(l(tr.wilaya))} • ${(l(tr.certificates) || []).join(" / ") || "—"}</div>
+                      <div class="section-desc">${escapeHtml(l(tr.wilaya))} • ${escapeHtml((l(tr.certificates) || []).join(" / ") || "—")}${tr.idDoc ? ` • ID: ${escapeHtml(tr.idDoc)}` : ""}</div>
                     </div>
                     ${renderVerifiedBadge(tr.verified)}
                   </div>
@@ -1365,8 +1381,12 @@
       saveProfileBtn.addEventListener("click", () => {
         const newPrice = Number(document.getElementById("t-edit-price").value);
         const newWa = document.getElementById("t-edit-wa").value.trim();
+        const newIdDoc = (document.getElementById("t-edit-iddoc")?.value || "").trim();
+        const checkedSubjs = Array.from(document.querySelectorAll(".t-subj-chk:checked")).map((el) => el.value);
+        if (checkedSubjs.length > 0) myTeacher.subjects = checkedSubjs;
         if (newPrice >= 400) myTeacher.priceDzd = newPrice;
         myTeacher.whatsapp = newWa;
+        myTeacher.idDoc = newIdDoc;
         if (state.currentUser) state.currentUser.whatsapp = newWa;
         saveState();
         showToast(t("profileSavedMsg"));
@@ -1642,6 +1662,20 @@
                       : ""
                 }
 
+                ${
+                  isReg
+                    ? `<div class="form-group" style="flex-direction:row; align-items:flex-start; gap:8px; margin-bottom:16px;">
+                        <input type="checkbox" id="a-accept-policies" style="width:20px; height:20px; margin-top:2px;" required />
+                        <label for="a-accept-policies" style="font-size:0.86rem; color:var(--text-secondary); cursor:pointer;">
+                          ${t("acceptPoliciesLabel")}
+                          <a href="#/terms" style="color:var(--blue-primary); text-decoration:underline;">${t("footerTerms")}</a>،
+                          <a href="#/refund-policy" style="color:var(--blue-primary); text-decoration:underline;">${t("footerRefund")}</a>،
+                          <a href="#/privacy" style="color:var(--blue-primary); text-decoration:underline;">${t("footerPrivacy")}</a>
+                        </label>
+                      </div>`
+                    : ""
+                }
+
                 <button type="submit" class="btn btn-primary" style="width:100%;">${isReg ? t("registerSubmitBtn") : t("loginSubmitBtn")}</button>
               </form>
             </div>
@@ -1781,6 +1815,11 @@
       }
 
       if (isReg) {
+        const accepted = document.getElementById("a-accept-policies")?.checked;
+        if (!accepted) {
+          showToast(t("acceptPoliciesRequiredMsg"));
+          return;
+        }
         const name = document.getElementById("a-name").value.trim();
         const otpVal = (document.getElementById("a-otp")?.value || "").trim();
         const whatsapp = (document.getElementById("a-whatsapp")?.value || "").trim();

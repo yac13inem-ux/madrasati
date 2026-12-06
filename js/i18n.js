@@ -203,7 +203,13 @@ window.MADRASATI_I18N = {
     idCheckLabel: "مطابقة بطاقة الهوية الوطنية",
     diplomaCheckLabel: "صحة الشهادة والمؤهل العلمي",
     eligibilityCheckLabel: "أهلية التدريس عن بعد",
-    verifyCompleteChecklistMsg: "يرجى تأكيد فحص الهوية والشهادة والأهلية أولًا."
+    verifyCompleteChecklistMsg: "يرجى تأكيد فحص الهوية والشهادة والأهلية أولًا.",
+    acceptPoliciesLabel: "أوافق على",
+    acceptPoliciesRequiredMsg: "يجب الموافقة على شروط الاستخدام وسياسة الاسترجاع وحماية القاصرين لتفعيل الحساب.",
+    teacherSubjectsEditLabel: "المواد التي أدرّسها",
+    teacherIdDocLabel: "مرجع بطاقة الهوية الوطنية (للتوثيق الرسمي)",
+    teacherIdDocPlaceholder: "مثال: بطاقة التعريف الوطنية رقم 109...",
+    teacherPendingNotice: "حسابك قيد المراجعة: أضف موادك ومرجع هويتك وشهادتك ليتم تفعيله رسميًا من طرف المشرف."
   },
   fr: {
     dir: "ltr",
@@ -404,7 +410,13 @@ window.MADRASATI_I18N = {
     idCheckLabel: "Carte d'identité nationale conforme",
     diplomaCheckLabel: "Diplôme universitaire vérifié",
     eligibilityCheckLabel: "Aptitude à l'enseignement à distance",
-    verifyCompleteChecklistMsg: "Veuillez cocher les 3 vérifications avant de valider."
+    verifyCompleteChecklistMsg: "Veuillez cocher les 3 vérifications avant de valider.",
+    acceptPoliciesLabel: "J'accepte les",
+    acceptPoliciesRequiredMsg: "Vous devez accepter les conditions, la politique de remboursement et la protection des mineurs.",
+    teacherSubjectsEditLabel: "Matières enseignées",
+    teacherIdDocLabel: "Référence pièce d'identité nationale (vérification)",
+    teacherIdDocPlaceholder: "Ex : CNI n° 109...",
+    teacherPendingNotice: "Compte en attente : complétez vos matières, pièce d'identité et diplôme pour activation officielle."
   },
   en: {
     dir: "ltr",
@@ -605,6 +617,12 @@ window.MADRASATI_I18N = {
     idCheckLabel: "National ID matches profile",
     diplomaCheckLabel: "University degree verified",
     eligibilityCheckLabel: "Remote teaching eligibility",
-    verifyCompleteChecklistMsg: "Please check all 3 audit items before approving."
+    verifyCompleteChecklistMsg: "Please check all 3 audit items before approving.",
+    acceptPoliciesLabel: "I agree to the",
+    acceptPoliciesRequiredMsg: "You must accept the Terms, Refund Policy, and Minor Protection to activate your account.",
+    teacherSubjectsEditLabel: "Subjects I Teach",
+    teacherIdDocLabel: "National ID Reference (for official activation)",
+    teacherIdDocPlaceholder: "e.g. National ID #109...",
+    teacherPendingNotice: "Account under review: add your subjects, ID reference, and diploma for official Admin activation."
   }
 };

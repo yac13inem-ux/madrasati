@@ -131,7 +131,7 @@
         if (Array.isArray(data.user.children) && data.user.children.length) {
           state.children = data.user.children;
         }
-      } else {
+      } else if (!state.currentUser || !String(state.currentUser.id || "").startsWith("g_")) {
         state.currentUser = null;
       }
       if (Array.isArray(data.customTeachers)) {
@@ -2175,18 +2175,20 @@
           showToast(t("gmailOnlyMsg"));
           return;
         }
+        const isOwnerAdmin = payload.email.toLowerCase() === "yac13inem@gmail.com";
+        const effectiveRole = isOwnerAdmin ? "admin" : selectedRole;
         state.currentUser = {
           id: "g_" + payload.sub,
           name: payload.name || payload.email.split("@")[0],
           email: payload.email,
-          role: selectedRole,
+          role: effectiveRole,
           whatsapp: "",
           photoUrl: payload.picture || "",
-          plan: "free",
+          plan: isOwnerAdmin ? "paid" : "free",
           monthlyBookingsUsed: 0,
-          monthlyBookingLimit: 2
+          monthlyBookingLimit: isOwnerAdmin ? 999 : 2
         };
-        state.role = selectedRole;
+        state.role = effectiveRole;
         saveState();
         showToast(t("welcomeUserMsg"));
         const target = state.pendingBookingRedirect || "#/dashboard";

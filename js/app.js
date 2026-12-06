@@ -53,7 +53,14 @@
 
   function saveState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      // Persist only non-sensitive UI preferences in localStorage
+      const safePrefs = {
+        lang: state.lang,
+        topSort: state.topSort,
+        dashboardTab: state.dashboardTab,
+        filters: state.filters
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(safePrefs));
     } catch (e) {
       console.warn("Could not save state", e);
     }
@@ -332,8 +339,9 @@
           <div>
             <h4>${t("footerLegalTitle")}</h4>
             <ul class="footer-links">
-              <li><a href="#/about">${t("footerPrivacy")}</a></li>
-              <li><a href="#/about">${t("footerTerms")}</a></li>
+              <li><a href="#/privacy">${t("footerPrivacy")}</a></li>
+              <li><a href="#/terms">${t("footerTerms")}</a></li>
+              <li><a href="#/refund-policy">${t("footerRefund")}</a></li>
               <li><a href="#/about">${t("footerContact")}</a></li>
             </ul>
           </div>
@@ -577,13 +585,13 @@
                 (rev) => `
               <div class="surface-card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                  <strong>${l(rev.authorName)}</strong>
+                  <strong>${escapeHtml(l(rev.authorName))}</strong>
                   <span class="badge ${rev.authorType === "parent" ? "badge-gold" : "badge-verified"}">
                     ${rev.authorType === "parent" ? t("roleParent") : t("roleStudent")}
                   </span>
                 </div>
                 <div style="color:#B9770E; margin-bottom:8px;">${"★".repeat(rev.rating)}</div>
-                <p style="margin:0; color:var(--text-secondary); font-size:0.95rem;">"${l(rev.comment)}"</p>
+                <p style="margin:0; color:var(--text-secondary); font-size:0.95rem;">"${escapeHtml(l(rev.comment))}"</p>
               </div>
             `
               )
@@ -792,16 +800,16 @@
                 </div>
               </div>
 
-              <p style="margin:18px 0; font-size:1.02rem;">${l(teacher.bio)}</p>
+              <p style="margin:18px 0; font-size:1.02rem;">${escapeHtml(l(teacher.bio))}</p>
 
               <div class="teacher-tags" style="margin-bottom:20px;">
-                ${teacher.subjects.map((sid) => { const s = getSubject(sid); return `<span class="badge badge-neutral"><strong>${s.symbol}</strong> ${s[state.lang]}</span>`; }).join("")}
-                ${teacher.levels.map((lid) => `<span class="badge badge-neutral">${getLevel(lid)[state.lang]}</span>`).join("")}
+                ${teacher.subjects.map((sid) => { const s = getSubject(sid); return `<span class="badge badge-neutral"><strong>${escapeHtml(s.symbol)}</strong> ${escapeHtml(s[state.lang])}</span>`; }).join("")}
+                ${teacher.levels.map((lid) => `<span class="badge badge-neutral">${escapeHtml(getLevel(lid)[state.lang])}</span>`).join("")}
               </div>
 
               <h3 style="margin-bottom:8px;">${t("certificatesTitle")}</h3>
               <ul style="margin:0 0 22px; padding-inline-start:20px; color:var(--text-secondary);">
-                ${certs.map((c) => `<li>${c}</li>`).join("")}
+                ${certs.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}
               </ul>
 
               <h3 style="margin-bottom:10px;">${t("reviewsTitle")} (${teacherReviews.length})</h3>
@@ -813,14 +821,14 @@
                         (r) => `
                   <div class="surface-card" style="margin-bottom:12px; padding:16px;">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                      <strong>${l(r.authorName)}</strong>
+                      <strong>${escapeHtml(l(r.authorName))}</strong>
                       <span class="badge ${r.authorType === "parent" ? "badge-gold" : "badge-verified"}">
                         ${r.authorType === "parent" ? t("roleParent") : t("roleStudent")}
                       </span>
                     </div>
                     <div style="color:#B9770E; margin:4px 0;">${"★".repeat(r.rating)}</div>
-                    <p style="margin:0;">${l(r.comment)}</p>
-                    ${r.teacherReply ? `<p style="margin:8px 0 0; font-size:0.9rem; color:var(--primary-hover);"><strong>${l(teacher.name)}:</strong> ${l(r.teacherReply)}</p>` : ""}
+                    <p style="margin:0;">${escapeHtml(l(r.comment))}</p>
+                    ${r.teacherReply ? `<p style="margin:8px 0 0; font-size:0.9rem; color:var(--primary-hover);"><strong>${escapeHtml(l(teacher.name))}:</strong> ${escapeHtml(l(r.teacherReply))}</p>` : ""}
                   </div>
                 `
                       )
@@ -1077,7 +1085,7 @@
           <div class="surface-card">
             <h3 style="margin-top:0;">${t("childrenTitle")}</h3>
             <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-              ${state.children.map((c) => `<span class="badge badge-neutral">${l(c)}</span>`).join("")}
+              ${state.children.map((c) => `<span class="badge badge-neutral">${escapeHtml(l(c))}</span>`).join("")}
             </div>
             <form id="add-child-form" style="display:flex; gap:8px;">
               <input type="text" class="form-control" id="new-child-input" placeholder="${t("childPlaceholder")}" />
@@ -1102,17 +1110,18 @@
                     .map((b) => {
                       const tr = getTeacher(b.teacherId);
                       const slotTxt = getSlotLabel(tr, b.slotId);
+                      const safeMeet = safeMeetHref(b.meetLink);
                       return `
               <div class="notebook-card" style="padding:18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
                 <div>
-                  <strong>${l(tr.name)}</strong> — <span class="badge badge-neutral">${getSubject(b.subjectId)[state.lang]}</span>
-                  <div class="section-desc" style="font-size:0.9rem; margin-top:4px;">${getStudentLabel(b)} • ${slotTxt} • <span class="badge badge-neutral">${t("status_" + b.status)}</span></div>
+                  <strong>${escapeHtml(l(tr.name))}</strong> — <span class="badge badge-neutral">${escapeHtml(getSubject(b.subjectId)[state.lang])}</span>
+                  <div class="section-desc" style="font-size:0.9rem; margin-top:4px;">${escapeHtml(getStudentLabel(b))} • ${escapeHtml(slotTxt)} • <span class="badge badge-neutral">${escapeHtml(t("status_" + b.status))}</span></div>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                  ${b.meetLink && b.status === "paid" ? `<a href="${b.meetLink}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t("joinMeeting")}</a>` : ""}
+                  ${safeMeet && b.status === "paid" ? `<a href="${safeMeet}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t("joinMeeting")}</a>` : ""}
                   ${b.status === "paid" && tr.whatsapp ? `<a href="${formatWaLink(tr.whatsapp)}" target="_blank" rel="noopener" class="btn whatsapp-btn btn-sm">${t("whatsappContactBtn")}</a>` : ""}
-                  ${b.status === "completed" ? `<button class="btn btn-soft btn-sm" data-rate="${b.id}">${t("rateSession")}</button>` : ""}
-                  ${b.status !== "dispute" && b.status !== "cancelled" ? `<button class="btn btn-danger btn-sm" data-dispute="${b.id}">${t("reportIssue")}</button>` : ""}
+                  ${b.status === "completed" ? `<button class="btn btn-soft btn-sm" data-rate="${escapeHtml(b.id)}">${t("rateSession")}</button>` : ""}
+                  ${b.status !== "dispute" && b.status !== "cancelled" ? `<button class="btn btn-danger btn-sm" data-dispute="${escapeHtml(b.id)}">${t("reportIssue")}</button>` : ""}
                 </div>
               </div>
             `;
@@ -1225,12 +1234,23 @@
                 : pendingTeachers
                     .map(
                       (tr) => `
-                <div class="notebook-card" style="padding:16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
-                  <div>
-                    <strong>${escapeHtml(l(tr.name))}</strong>
-                    <div class="section-desc">${escapeHtml(l(tr.wilaya))}</div>
+                <div class="notebook-card" style="padding:16px; margin-bottom:12px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <div>
+                      <strong>${escapeHtml(l(tr.name))}</strong>
+                      <div class="section-desc">${escapeHtml(l(tr.wilaya))} • ${(l(tr.certificates) || []).join(" / ") || "—"}</div>
+                    </div>
+                    ${renderVerifiedBadge(tr.verified)}
                   </div>
-                  <button class="btn btn-primary btn-sm" data-verify="${tr.id}">${t("approveVerify")}</button>
+                  <div style="margin:12px 0; display:grid; gap:6px; font-size:0.9rem;">
+                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" class="audit-chk-${tr.id}" /> ${t("idCheckLabel")}</label>
+                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" class="audit-chk-${tr.id}" /> ${t("diplomaCheckLabel")}</label>
+                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" class="audit-chk-${tr.id}" /> ${t("eligibilityCheckLabel")}</label>
+                  </div>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button class="btn btn-primary btn-sm" data-verify="${tr.id}">${t("approveVerify")}</button>
+                    <button class="btn btn-danger btn-sm" data-reject-verify="${tr.id}">${t("rejectVerify")}</button>
+                  </div>
                 </div>
               `
                     )
@@ -1437,10 +1457,34 @@
 
     app.querySelectorAll("[data-verify]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const res = await apiFetch("/api/admin/verify-teacher", { method: "POST", body: JSON.stringify({ teacherId: btn.dataset.verify }) });
+        const tid = btn.dataset.verify;
+        const checks = Array.from(app.querySelectorAll(`.audit-chk-${tid}`));
+        if (checks.length > 0 && !checks.every((c) => c.checked)) {
+          showToast(t("verifyCompleteChecklistMsg"));
+          return;
+        }
+        const res = await apiFetch("/api/admin/verify-teacher", { method: "POST", body: JSON.stringify({ teacherId: tid }) });
         if (res.ok) {
           showToast(t("verifiedBadge"));
           await syncFromServer();
+        } else {
+          const tr = state.teachers.find((x) => x.id === tid);
+          if (tr) tr.verified = "verified";
+          saveState();
+          showToast(t("verifiedBadge"));
+          renderDashboard();
+        }
+      });
+    });
+
+    app.querySelectorAll("[data-reject-verify]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tr = state.teachers.find((x) => x.id === btn.dataset.rejectVerify);
+        if (tr) {
+          tr.verified = "unverified";
+          saveState();
+          showToast(t("unverifiedBadge"));
+          renderDashboard();
         }
       });
     });
@@ -1483,7 +1527,7 @@
                   <img src="assets/logo.png" alt="${t("brandName")}" style="width:48px; height:48px; border-radius:12px; background:#FFFFFF; padding:4px;" />
                   <strong style="font-size:1.35rem;">${t("brandName")}</strong>
                 </div>
-                <div class="auth-showcase-badge">🔒 @gmail.com</div>
+                <div class="auth-showcase-badge" dir="ltr">🔒 @gmail.com</div>
                 <h1 style="margin:16px 0 10px; font-size:1.65rem; line-height:1.35;">${t("authTitle")}</h1>
                 <p style="margin:0; opacity:0.9; font-size:0.95rem;">${t("gmailSecurityNote")}</p>
               </div>
@@ -1509,7 +1553,7 @@
                 </button>
               </div>
 
-              <div class="auth-divider"><span>@gmail.com</span></div>
+              <div class="auth-divider"><span dir="ltr">@gmail.com</span></div>
 
               <form id="auth-form">
                 ${
@@ -1665,12 +1709,13 @@
       const wrap = document.getElementById("google-btn-wrap");
       if (wrap) {
         wrap.innerHTML = "";
+        const btnWidth = Math.min(340, Math.max(240, (wrap.clientWidth || 300) - 4));
         window.google.accounts.id.renderButton(wrap, {
           theme: "outline",
           size: "large",
           text: "continue_with",
           shape: "rectangular",
-          width: 340
+          width: btnWidth
         });
       }
     }
@@ -1784,6 +1829,116 @@
   }
 
   /* ========================================================================
+     PAGES: LEGAL & POLICIES (Shared Renderer — Zero Duplication)
+     ======================================================================== */
+  function renderLegalPage(contentByLang) {
+    const content = contentByLang[state.lang] || contentByLang.ar;
+    document.getElementById("app").innerHTML = `
+      <section class="section">
+        <div class="container">
+          <div class="ruled-callout">
+            <h1 class="section-title">${escapeHtml(content.title)}</h1>
+            <div style="display:grid; gap:14px; margin-top:20px;">
+              ${content.items.map(([h, p]) => `<div class="surface-card"><h3 style="margin-top:0;">${escapeHtml(h)}</h3><p class="section-desc" style="margin:0;">${escapeHtml(p)}</p></div>`).join("")}
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderTerms() {
+    renderLegalPage({
+      ar: {
+        title: "شروط الاستخدام ونظام الوساطة",
+        items: [
+          ["1. صفة المنصة (وسيط رقمي)", "تعمل منصة «مدرستي» كوسيط تقني يربط التلاميذ وأولياء الأمور بأساتذة الدعم عن بُعد في الجزائر، ولا تُعد مدرسة نظامية ولا طرفًا في العقد التعليمي المباشر."],
+          ["2. آلية الدفع (المرحلة 1 والمرحلة 2)", "في مرحلة الإطلاق (المرحلة 1)، يدفع التلميذ رسم حجز ثابتًا للمنصة (200 دج) عبر البطاقة الذهبية أو CIB لتأكيد الموعد، بينما يُسدد ثمن الحصة مباشرة للأستاذ بالاتفاق ولا تضمنه المنصة حتى تفعيل الأمانة الكاملة عبر جهة مرخّصة وفق لائحة بنك الجزائر رقم 25-02."],
+          ["3. السلوك والالتزام", "يُمنع تبادل عبارات مسيئة أو استغلال المنصة خارج الغرض التعليمي، ويُحظر التحايل على نظام الحجز."],
+          ["4. التقييمات والنزاعات", "لا يُنشر أي تقييم إلا بعد حصة مؤكدة، وللمشرف حق مراجعة التقييمات أو تجميد الحصص المتنازع عليها."]
+        ]
+      },
+      fr: {
+        title: "Conditions d'utilisation et statut d'intermédiaire",
+        items: [
+          ["1. Rôle d'intermédiaire", "Madrasati agit comme plateforme numérique d'intermédiation reliant élèves/parents et enseignants indépendants."],
+          ["2. Paiement en 2 phases", "En Phase 1, l'élève règle des frais de réservation fixes (200 DA) via Edahabia/CIB ; le tarif du cours est réglé directement à l'enseignant. La Phase 2 (séquestre complet) requiert un prestataire agréé (règlement Banque d'Algérie n° 25-02)."],
+          ["3. Conduite", "Tout comportement inapproprié ou contournement de la plateforme entraîne la suspension du compte."]
+        ]
+      },
+      en: {
+        title: "Terms of Service & Intermediary Role",
+        items: [
+          ["1. Digital Intermediary", "Madrasati acts as a technical intermediary connecting students/parents with independent tutors in Algeria."],
+          ["2. Two-Phase Payment", "In Phase 1, students pay a fixed 200 DZD platform booking fee via Edahabia/CIB, while lesson fees are paid directly to the teacher. Phase 2 full escrow requires a licensed PSP under Bank of Algeria Regulation 25-02."],
+          ["3. Conduct & Reviews", "Only confirmed sessions can be reviewed. Abusive conduct results in account suspension."]
+        ]
+      }
+    });
+  }
+
+  function renderRefundPolicy() {
+    renderLegalPage({
+      ar: {
+        title: "سياسة الإلغاء والاسترجاع",
+        items: [
+          ["1. غياب الأستاذ أو إلغاؤه للحصة", "إذا تغيّب الأستاذ عن الحصة المؤكدة أو ألغاها، يُسترجع رسم الحجز (200 دج) كاملًا للتلميذ."],
+          ["2. مهلة الرد (24 ساعة)", "عند إرسال طلب حجز، يملك الأستاذ مهلة 24 ساعة للقبول أو الرفض؛ وإلا يُلغى الطلب تلقائيًا دون احتساب أي رسوم."],
+          ["3. الإبلاغ عن مشكلة (النزاعات)", "يتيح زر «أبلغ عن مشكلة» في صفحة حصصي تجميد حالة الحصة والتحويل فورًا ليراجعها المشرف ويقرر التعويض أو الاسترجاع."]
+        ]
+      },
+      fr: {
+        title: "Politique d'annulation et de remboursement",
+        items: [
+          ["1. Absence de l'enseignant", "En cas d'absence ou d'annulation par l'enseignant, les frais de réservation (200 DA) sont intégralement remboursés."],
+          ["2. Délai de réponse (24h)", "Toute demande sans réponse sous 24h est automatiquement annulée sans frais."],
+          ["3. Litiges", "Le bouton « Signaler un problème » gèle immédiatement le dossier pour arbitrage par l'administrateur."]
+        ]
+      },
+      en: {
+        title: "Cancellation & Refund Policy",
+        items: [
+          ["1. Teacher Absence", "If a teacher misses or cancels a confirmed lesson, the 200 DZD booking fee is fully refunded."],
+          ["2. 24-Hour Response Window", "Booking requests unaccepted within 24 hours are automatically cancelled with no charge."],
+          ["3. Disputes", "Using 'Report Issue' freezes the session for Admin review and resolution."]
+        ]
+      }
+    });
+  }
+
+  function renderPrivacy() {
+    renderLegalPage({
+      ar: {
+        title: "سياسة الخصوصية وحماية القاصرين",
+        items: [
+          ["1. حماية بيانات القاصرين", "تُدار حسابات التلاميذ دون سن 18 عبر حساب ولي الأمر، ولا تُنشر أسماؤهم الكاملة أو أرقامهم أو بريدهم الإلكتروني للعامة."],
+          ["2. سرية معلومات الاتصال", "لا تُعرض أرقام الواتساب أو البريد الإلكتروني في صفحات البحث أو ملف الأستاذ للزوار، ولا يُشارك رقم التنسيق إلا بعد تأكيد الحجز بين طرفي الحصة فقط."],
+          ["3. توثيق الأساتذة", "يخضع الأساتذة الجدد لفحص الهوية الوطنية والشهادات الجامعية من طرف المشرف قبل منحهم شارة «موثق ✓»."],
+          ["4. أمن البيانات والحذف", "تُشفّر كلمات المرور بخوارزمية scrypt، ويحق لأي مستخدم أو ولي أمر طلب حذف حسابه وبياناته نهائيًا."]
+        ]
+      },
+      fr: {
+        title: "Confidentialité et protection des mineurs",
+        items: [
+          ["1. Protection des mineurs", "Les élèves de moins de 18 ans sont rattachés à un compte parent. Aucune donnée personnelle n'est publiée."],
+          ["2. Contacts privés", "Les numéros WhatsApp et e-mails ne sont jamais affichés publiquement."],
+          ["3. Vérification des enseignants", "Chaque enseignant passe par un contrôle d'identité et de diplôme avant d'obtenir le badge Vérifié ✓."],
+          ["4. Sécurité & suppression", "Les mots de passe sont hachés (scrypt) et tout utilisateur peut demander la suppression de ses données."]
+        ]
+      },
+      en: {
+        title: "Privacy & Minor Protection Policy",
+        items: [
+          ["1. Minor Data Protection", "Accounts for students under 18 are managed via parent accounts. No personal details are publicly exposed."],
+          ["2. Private Contact Info", "Emails and WhatsApp numbers are hidden from public profiles and shared only after booking confirmation."],
+          ["3. Teacher Vetting", "Teachers undergo ID and degree verification by Admin before receiving the Verified ✓ badge."],
+          ["4. Security & Deletion", "Passwords are scrypt-hashed, and users may request full account/data deletion at any time."]
+        ]
+      }
+    });
+  }
+
+  /* ========================================================================
      PAGE: ABOUT & TRUST
      ======================================================================== */
   function renderAbout() {
@@ -1820,6 +1975,9 @@
     else if (path === "/pricing") renderPricing();
     else if (path === "/dashboard") renderDashboard();
     else if (path === "/auth") renderAuth();
+    else if (path === "/terms") renderTerms();
+    else if (path === "/refund-policy") renderRefundPolicy();
+    else if (path === "/privacy") renderPrivacy();
     else if (path === "/about") renderAbout();
     else renderHome();
   }

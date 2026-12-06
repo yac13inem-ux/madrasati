@@ -185,21 +185,21 @@
     return `https://wa.me/${digits}`;
   }
 
-  function compressImageFile(file, cb) {
+  function compressImageFile(file, cb, maxW = 160, maxH = 160) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement("canvas");
-        canvas.width = 160;
-        canvas.height = 160;
+        canvas.width = maxW;
+        canvas.height = maxH;
         const ctx = canvas.getContext("2d");
-        const minSide = Math.min(img.width, img.height);
-        const sx = (img.width - minSide) / 2;
-        const sy = (img.height - minSide) / 2;
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 160, 160);
-        cb(canvas.toDataURL("image/jpeg", 0.8));
+        const scale = Math.max(maxW / img.width, maxH / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        ctx.drawImage(img, (maxW - w) / 2, (maxH - h) / 2, w, h);
+        cb(canvas.toDataURL("image/jpeg", 0.78));
       };
       img.src = ev.target.result;
     };
@@ -843,6 +843,7 @@
               </div>
 
               <h3 style="margin:0 0 12px; font-size:1.05rem;">${t("availabilityTitle")}</h3>
+              <button type="button" class="btn btn-soft btn-sm" id="auto-pick-slot-btn" style="width:100%; margin-bottom:12px;">⚡ ${t("autoPickSlotBtn")}</button>
               <div class="slot-grid" id="slot-grid" style="margin-bottom:18px;">
                 ${teacher.slots
                   .map((slot) => {
@@ -869,6 +870,19 @@
         state.selectedSlotId = btn.dataset.slotId;
       });
     });
+
+    const autoPickBtn = document.getElementById("auto-pick-slot-btn");
+    if (autoPickBtn) {
+      autoPickBtn.addEventListener("click", () => {
+        const firstFree = app.querySelector(".slot-btn:not([disabled])");
+        if (firstFree) {
+          app.querySelectorAll(".slot-btn").forEach((b) => b.classList.remove("selected"));
+          firstFree.classList.add("selected");
+          state.selectedSlotId = firstFree.dataset.slotId;
+          showToast(firstFree.textContent);
+        }
+      });
+    }
 
     document.getElementById("open-booking-btn").addEventListener("click", () => {
       if (!state.currentUser) {
@@ -1168,6 +1182,19 @@
               <input type="text" class="form-control" id="t-edit-iddoc" value="${escapeHtml(myTeacher.idDoc || "")}" placeholder="${t("teacherIdDocPlaceholder")}" />
             </div>
             <div class="form-group">
+              <label class="form-label">${t("idPhotoUploadLabel")}</label>
+              <div class="photo-upload-row">
+                <div class="photo-preview-box" id="t-idphoto-preview" style="width:96px; height:60px;">
+                  ${safeImgSrc(myTeacher.idPhotoUrl) ? `<img src="${safeImgSrc(myTeacher.idPhotoUrl)}" alt="" class="user-avatar-img" />` : "🪪"}
+                </div>
+                <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                  📷 ${t("captureIdBtn")}
+                  <input type="file" id="t-idphoto-input" accept="image/*" capture="environment" style="display:none;" />
+                </label>
+              </div>
+              ${safeImgSrc(myTeacher.idPhotoUrl) ? `<div style="font-size:0.82rem; color:var(--green-accent); margin-top:6px;">${t("idPhotoSavedLabel")}</div>` : ""}
+            </div>
+            <div class="form-group">
               <label class="form-label" for="t-edit-wa">${t("whatsappLabel")}</label>
               <input type="tel" class="form-control" id="t-edit-wa" value="${myTeacher.whatsapp || ""}" placeholder="${t("whatsappPlaceholder")}" />
             </div>
@@ -1187,6 +1214,19 @@
               <div style="display:flex; gap:8px;">
                 <input type="text" class="form-control" id="t-add-slot" placeholder="${t("slotPlaceholder")}" />
                 <button type="button" class="btn btn-secondary btn-sm" id="t-add-slot-btn">${t("addBtn")}</button>
+              </div>
+            </div>
+            <div class="surface-card" style="padding:12px; margin-bottom:14px;">
+              <div style="font-size:0.88rem; font-weight:600; margin-bottom:8px;">🕐 ${t("schedule24hTitle")}</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <button type="button" class="btn btn-soft btn-sm" id="t-auto-evening-btn">${t("autoSelectEveningBtn")}</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="t-auto-24h-btn">${t("autoSelectAll24hBtn")}</button>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; max-height:110px; overflow-y:auto;">
+                ${Array.from({ length: 24 }, (_, h) => {
+                  const hh = String(h).padStart(2, "0") + ":00";
+                  return `<button type="button" class="btn btn-ghost btn-sm t-24h-chip" data-hour="${hh}" style="min-height:34px; padding:4px 8px; border:1px solid var(--border); font-size:0.8rem;">${hh}</button>`;
+                }).join("")}
               </div>
             </div>
             <button type="button" class="btn btn-primary" id="t-save-profile-btn">${t("saveProfileBtn")}</button>
@@ -1258,6 +1298,7 @@
                     </div>
                     ${renderVerifiedBadge(tr.verified)}
                   </div>
+                  ${safeImgSrc(tr.idPhotoUrl) ? `<div style="margin-top:10px;"><img src="${safeImgSrc(tr.idPhotoUrl)}" alt="ID" style="max-width:220px; border-radius:10px; border:1px solid var(--border);" /></div>` : ""}
                   <div style="margin:12px 0; display:grid; gap:6px; font-size:0.9rem;">
                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" class="audit-chk-${tr.id}" /> ${t("idCheckLabel")}</label>
                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" class="audit-chk-${tr.id}" /> ${t("diplomaCheckLabel")}</label>
@@ -1376,6 +1417,45 @@
             renderDashboard();
             showToast(t("profileSavedMsg"));
           });
+        });
+      }
+      const tIdPhotoInput = document.getElementById("t-idphoto-input");
+      if (tIdPhotoInput) {
+        tIdPhotoInput.addEventListener("change", (e) => {
+          compressImageFile(e.target.files[0], (dataUrl) => {
+            myTeacher.idPhotoUrl = dataUrl;
+            saveState();
+            renderDashboard();
+            showToast(t("idPhotoSavedLabel"));
+          }, 640, 400);
+        });
+      }
+      document.querySelectorAll(".t-24h-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const hr = chip.dataset.hour;
+          myTeacher.slots.push({ id: "s" + Date.now(), ar: hr, fr: hr, en: hr });
+          saveState();
+          showToast(hr);
+        });
+      });
+      const autoEvBtn = document.getElementById("t-auto-evening-btn");
+      if (autoEvBtn) {
+        autoEvBtn.addEventListener("click", () => {
+          ["17:00", "18:00", "19:00", "20:00", "21:00", "22:00"].forEach((hr, idx) => {
+            myTeacher.slots.push({ id: "s_ev_" + idx + "_" + Date.now(), ar: hr, fr: hr, en: hr });
+          });
+          saveState();
+          showToast(t("profileSavedMsg"));
+        });
+      }
+      const auto24Btn = document.getElementById("t-auto-24h-btn");
+      if (auto24Btn) {
+        auto24Btn.addEventListener("click", () => {
+          Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0") + ":00").forEach((hr, idx) => {
+            myTeacher.slots.push({ id: "s_24_" + idx + "_" + Date.now(), ar: hr, fr: hr, en: hr });
+          });
+          saveState();
+          showToast(t("profileSavedMsg"));
         });
       }
       saveProfileBtn.addEventListener("click", () => {
@@ -1654,6 +1734,18 @@
                             ${window.MADRASATI_DATA.subjects.map((s) => `<option value="${s.id}">${s.symbol} — ${s[state.lang]}</option>`).join("")}
                           </select>
                         </div>
+                        <div class="form-group">
+                          <label class="form-label">${t("idPhotoUploadLabel")}</label>
+                          <div class="photo-upload-row">
+                            <div class="photo-preview-box" id="a-idphoto-preview" style="width:96px; height:60px;">
+                              ${safeImgSrc(state.pendingAuthIdPhoto) ? `<img src="${safeImgSrc(state.pendingAuthIdPhoto)}" alt="" class="user-avatar-img" />` : "🪪"}
+                            </div>
+                            <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                              📷 ${t("captureIdBtn")}
+                              <input type="file" id="a-idphoto-input" accept="image/*" capture="environment" style="display:none;" />
+                            </label>
+                          </div>
+                        </div>
                       </div>`
                     : !isReg
                       ? `<div style="margin-bottom:14px;">
@@ -1779,6 +1871,18 @@
           const prev = document.getElementById("a-photo-preview");
           if (prev) prev.innerHTML = `<img src="${dataUrl}" alt="" class="user-avatar-img" />`;
         });
+      });
+    }
+
+    const aIdPhotoInput = document.getElementById("a-idphoto-input");
+    if (aIdPhotoInput) {
+      aIdPhotoInput.addEventListener("change", (e) => {
+        compressImageFile(e.target.files[0], (dataUrl) => {
+          state.pendingAuthIdPhoto = dataUrl;
+          const prev = document.getElementById("a-idphoto-preview");
+          if (prev) prev.innerHTML = `<img src="${dataUrl}" alt="" class="user-avatar-img" />`;
+          showToast(t("idPhotoSavedLabel"));
+        }, 640, 400);
       });
     }
 

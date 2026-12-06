@@ -209,7 +209,14 @@ window.MADRASATI_I18N = {
     teacherSubjectsEditLabel: "المواد التي أدرّسها",
     teacherIdDocLabel: "مرجع بطاقة الهوية الوطنية (للتوثيق الرسمي)",
     teacherIdDocPlaceholder: "مثال: بطاقة التعريف الوطنية رقم 109...",
-    teacherPendingNotice: "حسابك قيد المراجعة: أضف موادك ومرجع هويتك وشهادتك ليتم تفعيله رسميًا من طرف المشرف."
+    teacherPendingNotice: "حسابك قيد المراجعة: أضف موادك ومرجع هويتك وشهادتك ليتم تفعيله رسميًا من طرف المشرف.",
+    idPhotoUploadLabel: "تصوير أو رفع بطاقة الهوية الوطنية (خاص بالتدقيق الإداري فقط)",
+    captureIdBtn: "تصوير / رفع بطاقة الهوية",
+    idPhotoSavedLabel: "تم إرفاق صورة الهوية للتدقيق ✓",
+    schedule24hTitle: "اقتراح توقيت 24 ساعة (اختيار آلي)",
+    autoSelectEveningBtn: "اختيار آلي لأوقات الدراسة (17:00–22:00)",
+    autoSelectAll24hBtn: "تفعيل تغطية 24 ساعة",
+    autoPickSlotBtn: "اختيار آلي لأقرب موعد (24 ساعة)"
   },
   fr: {
     dir: "ltr",
@@ -416,7 +423,14 @@ window.MADRASATI_I18N = {
     teacherSubjectsEditLabel: "Matières enseignées",
     teacherIdDocLabel: "Référence pièce d'identité nationale (vérification)",
     teacherIdDocPlaceholder: "Ex : CNI n° 109...",
-    teacherPendingNotice: "Compte en attente : complétez vos matières, pièce d'identité et diplôme pour activation officielle."
+    teacherPendingNotice: "Compte en attente : complétez vos matières, pièce d'identité et diplôme pour activation officielle.",
+    idPhotoUploadLabel: "Photo de la carte d'identité nationale (audit admin uniquement)",
+    captureIdBtn: "Photographier / Importer CNI",
+    idPhotoSavedLabel: "Photo CNI jointe pour vérification ✓",
+    schedule24hTitle: "Suggestions horaires 24h (sélection auto)",
+    autoSelectEveningBtn: "Sélection auto (17:00–22:00)",
+    autoSelectAll24hBtn: "Activer couverture 24h",
+    autoPickSlotBtn: "Sélection auto du prochain créneau (24h)"
   },
   en: {
     dir: "ltr",
@@ -623,6 +637,13 @@ window.MADRASATI_I18N = {
     teacherSubjectsEditLabel: "Subjects I Teach",
     teacherIdDocLabel: "National ID Reference (for official activation)",
     teacherIdDocPlaceholder: "e.g. National ID #109...",
-    teacherPendingNotice: "Account under review: add your subjects, ID reference, and diploma for official Admin activation."
+    teacherPendingNotice: "Account under review: add your subjects, ID reference, and diploma for official Admin activation.",
+    idPhotoUploadLabel: "Photograph / Upload National ID Card (Admin audit only)",
+    captureIdBtn: "Capture / Upload National ID",
+    idPhotoSavedLabel: "National ID photo attached for review ✓",
+    schedule24hTitle: "24-Hour Schedule Suggestions (Auto-Select)",
+    autoSelectEveningBtn: "Auto-select peak study hours (17:00–22:00)",
+    autoSelectAll24hBtn: "Enable 24h availability",
+    autoPickSlotBtn: "Auto-pick next available slot (24h)"
   }
 };

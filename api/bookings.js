@@ -39,10 +39,10 @@ export default async function handler(req, res) {
 
     await sql`
       INSERT INTO bookings (id, teacher_id, student_label, subject_id, slot_id, status, price_dzd, booking_fee_dzd, meet_link)
-      VALUES (${bid}, ${teacherId}, ${String(studentLabel).slice(0, 60)}, ${subjectId}, ${slotId}, 'paid', ${finalPrice}, 200, ${meetLink})
+      VALUES (${bid}, ${teacherId}, ${String(studentLabel).slice(0, 60)}, ${subjectId}, ${slotId}, 'pending_payment', ${finalPrice}, 200, ${meetLink})
     `;
 
-    return res.status(201).json({ ok: true, bookingId: bid, meetLink });
+    return res.status(201).json({ ok: true, bookingId: bid, status: "pending_payment", meetLink });
   } catch (err) {
     return res.status(500).json({ error: "booking_error" });
   }

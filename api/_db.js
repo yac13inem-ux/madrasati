@@ -16,11 +16,46 @@ export async function ensureBookingsTable(sql) {
       student_label TEXT NOT NULL,
       subject_id TEXT NOT NULL,
       slot_id TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'paid',
+      status TEXT NOT NULL DEFAULT 'pending_payment',
       price_dzd INTEGER NOT NULL DEFAULT 0,
       booking_fee_dzd INTEGER NOT NULL DEFAULT 200,
       meet_link TEXT DEFAULT '',
       created_at TIMESTAMP DEFAULT NOW()
+    )
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS payments (
+      order_id TEXT PRIMARY KEY,
+      idempotency_key TEXT UNIQUE NOT NULL,
+      booking_id TEXT NOT NULL,
+      amount_dzd INTEGER NOT NULL,
+      method TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      gateway_event_id TEXT UNIQUE,
+      payment_phase INTEGER NOT NULL DEFAULT 1,
+      created_at TIMESTAMP DEFAULT NOW(),
+      confirmed_at TIMESTAMP
+    )
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS teacher_documents (
+      id TEXT PRIMARY KEY,
+      teacher_id TEXT NOT NULL,
+      doc_type TEXT NOT NULL CHECK(doc_type IN ('national_id', 'diploma')),
+      mime_type TEXT NOT NULL,
+      byte_size INTEGER NOT NULL,
+      sha256_hash TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS verification_audit_log (
+      id TEXT PRIMARY KEY,
+      teacher_id TEXT NOT NULL,
+      admin_email TEXT NOT NULL,
+      action TEXT NOT NULL CHECK(action IN ('approved', 'rejected', 'revoked')),
+      reason TEXT NOT NULL,
+      decided_at TIMESTAMP DEFAULT NOW()
     )
   `;
 }

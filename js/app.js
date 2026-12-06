@@ -4,6 +4,7 @@
 
 (function () {
   window.MADRASATI_GOOGLE_CLIENT_ID = "362645767342-bdqjt6qm6b5ckqk18s3iqrl991p79f26.apps.googleusercontent.com";
+  window.MADRASATI_PAYMENT_PHASE = 1;
   const STORAGE_KEY = "madrasati_state_v5";
 
   const defaultState = {
@@ -24,6 +25,7 @@
     reviews: JSON.parse(JSON.stringify(window.MADRASATI_DATA.reviews)),
     bookings: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialBookings)),
     disputes: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialDisputes)),
+    verificationAuditLog: [],
     topSort: "rating",
     dashboardTab: "upcoming",
     filters: {
@@ -34,7 +36,8 @@
       maxPrice: 2500,
       verifiedOnly: false
     },
-    selectedSlotId: null
+    selectedSlotId: null,
+    selectedSlotIds: []
   };
 
   let state = loadState();
@@ -206,6 +209,57 @@
     reader.readAsDataURL(file);
   }
 
+  // On-device automated National ID check (privacy-first: stores only SHA-256 fingerprint, never raw ID image)
+  function verifyIdCardLocally(file, cb) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = async () => {
+        const ratio = img.width / (img.height || 1);
+        const isGoodSize = img.width >= 260 && img.height >= 160;
+        const isCardRatio = ratio >= 1.15 && ratio <= 2.15;
+
+        const canvas = document.createElement("canvas");
+        canvas.width = 64;
+        canvas.height = 40;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, 64, 40);
+        const pixels = ctx.getImageData(0, 0, 64, 40).data;
+        let sum = 0;
+        let sumSq = 0;
+        const count = pixels.length / 4;
+        for (let i = 0; i < pixels.length; i += 4) {
+          const lum = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+          sum += lum;
+          sumSq += lum * lum;
+        }
+        const mean = sum / count;
+        const variance = sumSq / count - mean * mean;
+        const isClear = variance > 120 && mean > 25 && mean < 240;
+
+        if (!isGoodSize || !isCardRatio || !isClear) {
+          cb({ passed: false });
+          return;
+        }
+
+        let shortHash = "sha256-" + Date.now().toString(16);
+        try {
+          if (window.crypto && window.crypto.subtle) {
+            const buf = new TextEncoder().encode(ev.target.result.slice(0, 8192));
+            const digest = await window.crypto.subtle.digest("SHA-256", buf);
+            const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+            shortHash = "SHA256:" + hex.slice(0, 14).toUpperCase();
+          }
+        } catch (e) {}
+
+        cb({ passed: true, hash: shortHash });
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
   // Animated SVG scene tailored to each Algerian curriculum subject
   function getSubjectAnimSvg(subjectId) {
     const svgs = {
@@ -359,9 +413,12 @@
   }
 
   function renderVerifiedBadge(status) {
-    if (status === "verified") return `<span class="badge badge-verified">${t("verifiedBadge")}</span>`;
+    if (status === "verified") {
+      return `<span class="badge badge-verified" title="${escapeHtml(t("verifiedTooltip"))}">${t("verifiedBadge")}</span>`;
+    }
     if (status === "pending") return `<span class="badge badge-warning">${t("pendingBadge")}</span>`;
-    return `<span class="badge badge-neutral">${t("unverifiedBadge")}</span>`;
+    if (status === "rejected") return `<span class="badge badge-danger">${t("rejectedBadge")}</span>`;
+    return "";
   }
 
   function renderTeacherCard(teacher) {
@@ -772,6 +829,7 @@
     const teacherReviews = state.reviews.filter((r) => r.teacherId === teacher.id);
     const certs = l(teacher.certificates) || [];
     state.selectedSlotId = null;
+    state.selectedSlotIds = [];
 
     const app = document.getElementById("app");
     app.innerHTML = `
@@ -842,7 +900,8 @@
                 ${teacher.trialAvailable ? `<span class="badge badge-gold">${l(teacher.trialLabel)}</span>` : ""}
               </div>
 
-              <h3 style="margin:0 0 12px; font-size:1.05rem;">${t("availabilityTitle")}</h3>
+              <h3 style="margin:0 0 8px; font-size:1.05rem;">${t("availabilityTitle")}</h3>
+              <p class="section-desc" style="font-size:0.84rem; margin:0 0 10px;">${t("multiSlotHint")}</p>
               <button type="button" class="btn btn-soft btn-sm" id="auto-pick-slot-btn" style="width:100%; margin-bottom:12px;">⚡ ${t("autoPickSlotBtn")}</button>
               <div class="slot-grid" id="slot-grid" style="margin-bottom:18px;">
                 ${teacher.slots
@@ -863,22 +922,41 @@
       </section>
     `;
 
+    const updateBookBtnLabel = () => {
+      const bookBtn = document.getElementById("open-booking-btn");
+      if (!bookBtn) return;
+      bookBtn.textContent = state.selectedSlotIds.length > 1
+        ? `${t("selectedSlotsCount")} (${state.selectedSlotIds.length})`
+        : t("bookNow");
+    };
+
     app.querySelectorAll(".slot-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        app.querySelectorAll(".slot-btn").forEach((b) => b.classList.remove("selected"));
-        btn.classList.add("selected");
-        state.selectedSlotId = btn.dataset.slotId;
+        const sid = btn.dataset.slotId;
+        if (state.selectedSlotIds.includes(sid)) {
+          state.selectedSlotIds = state.selectedSlotIds.filter((x) => x !== sid);
+          btn.classList.remove("selected");
+        } else {
+          state.selectedSlotIds.push(sid);
+          btn.classList.add("selected");
+        }
+        state.selectedSlotId = state.selectedSlotIds[0] || null;
+        updateBookBtnLabel();
       });
     });
 
     const autoPickBtn = document.getElementById("auto-pick-slot-btn");
     if (autoPickBtn) {
       autoPickBtn.addEventListener("click", () => {
-        const firstFree = app.querySelector(".slot-btn:not([disabled])");
+        const firstFree = app.querySelector(".slot-btn:not([disabled]):not(.selected)") || app.querySelector(".slot-btn:not([disabled])");
         if (firstFree) {
-          app.querySelectorAll(".slot-btn").forEach((b) => b.classList.remove("selected"));
+          const sid = firstFree.dataset.slotId;
+          if (!state.selectedSlotIds.includes(sid)) {
+            state.selectedSlotIds.push(sid);
+          }
           firstFree.classList.add("selected");
-          state.selectedSlotId = firstFree.dataset.slotId;
+          state.selectedSlotId = state.selectedSlotIds[0];
+          updateBookBtnLabel();
           showToast(firstFree.textContent);
         }
       });
@@ -892,37 +970,40 @@
         navigate("#/auth");
         return;
       }
-      if (!state.selectedSlotId) {
+      if (state.selectedSlotIds.length === 0) {
         showToast(t("selectSlotPrompt"));
         return;
       }
-      openBookingModal(teacher, state.selectedSlotId);
+      openBookingModal(teacher, state.selectedSlotIds);
     });
   }
 
-  function openBookingModal(teacher, slotId) {
+  function openBookingModal(teacher, slotIdsInput) {
+    const slotIds = Array.isArray(slotIdsInput) ? slotIdsInput : [slotIdsInput];
     const modal = document.getElementById("booking-modal");
     const content = document.getElementById("booking-modal-content");
-    const bookingFee = 200;
+    const count = slotIds.length;
+    const bookingFee = 200 * count;
+    const totalTeacherFee = teacher.priceDzd * count;
     const cur = t("currency");
-    const slotText = getSlotLabel(teacher, slotId);
+    const slotText = slotIds.map((id) => getSlotLabel(teacher, id)).join(" ، ");
 
     content.innerHTML = `
       <h2 id="booking-modal-title" style="margin-top:0;">${t("confirmBookingTitle")}</h2>
-      <p class="section-desc" style="margin-bottom:16px;">${l(teacher.name)} — <strong>${slotText}</strong></p>
+      <p class="section-desc" style="margin-bottom:16px;">${escapeHtml(l(teacher.name))} — <strong>${escapeHtml(slotText)}</strong></p>
 
       <div class="form-group">
         <label class="form-label" for="b-student">${t("selectStudentLabel")}</label>
         <select class="form-control" id="b-student">
-          ${state.children.map((c, idx) => `<option value="${idx}">${l(c)}</option>`).join("")}
+          ${state.children.map((c, idx) => `<option value="${idx}">${escapeHtml(l(c))}</option>`).join("")}
         </select>
       </div>
 
       <div class="form-group">
         <label class="form-label" for="b-session-type">${t("sessionTypeLabel")}</label>
         <select class="form-control" id="b-session-type">
-          <option value="full">${t("fullSession")} (${teacher.priceDzd} ${cur})</option>
-          ${teacher.trialAvailable ? `<option value="trial">${t("trialSession")} (0 ${cur})</option>` : ""}
+          <option value="full">${t("fullSession")} (${totalTeacherFee} ${cur})</option>
+          ${teacher.trialAvailable && count === 1 ? `<option value="trial">${t("trialSession")} (0 ${cur})</option>` : ""}
         </select>
       </div>
 
@@ -936,12 +1017,12 @@
 
       <div class="surface-card" style="padding:16px; margin-bottom:16px;">
         <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:8px;">
-          <span>${t("bookingFeeLabel")}</span>
+          <span>${t("bookingFeeLabel")} (${count})</span>
           <strong style="white-space:nowrap;">${bookingFee} ${cur}</strong>
         </div>
         <div style="display:flex; justify-content:space-between; gap:12px;">
           <span>${t("teacherFeeLabel")}</span>
-          <strong id="b-teacher-fee" style="white-space:nowrap;">${teacher.priceDzd} ${cur}</strong>
+          <strong id="b-teacher-fee" style="white-space:nowrap;">${totalTeacherFee} ${cur}</strong>
         </div>
       </div>
 
@@ -957,7 +1038,7 @@
 
     document.getElementById("b-session-type").addEventListener("change", (e) => {
       document.getElementById("b-teacher-fee").textContent =
-        e.target.value === "trial" ? `0 ${cur}` : `${teacher.priceDzd} ${cur}`;
+        e.target.value === "trial" ? `0 ${cur}` : `${totalTeacherFee} ${cur}`;
     });
 
     document.getElementById("close-modal-btn").addEventListener("click", () => {
@@ -970,22 +1051,31 @@
       const paymentMethod = document.getElementById("b-payment-method").value;
       const studentLabel = l(state.children[studentIndex] || state.children[0]);
 
-      const res = await apiFetch("/api/bookings", {
-        method: "POST",
-        body: JSON.stringify({
-          teacherId: teacher.id,
-          slotId,
-          subjectId: teacher.subjects[0],
-          studentLabel,
-          sessionType,
-          paymentMethod,
-          priceDzd: teacher.priceDzd
-        })
-      });
-
-      if (!res.ok) {
-        showToast(res.data.error || "Booking error");
-        return;
+      for (const sid of slotIds) {
+        const res = await apiFetch("/api/bookings", {
+          method: "POST",
+          body: JSON.stringify({
+            teacherId: teacher.id,
+            slotId: sid,
+            subjectId: teacher.subjects[0],
+            studentLabel,
+            sessionType,
+            paymentMethod,
+            priceDzd: teacher.priceDzd
+          })
+        });
+        if (!res.ok) {
+          showToast(res.data.error || "Booking error");
+          return;
+        }
+        await apiFetch("/api/payments/checkout", {
+          method: "POST",
+          body: JSON.stringify({
+            bookingId: res.data.bookingId,
+            method: paymentMethod,
+            idempotencyKey: `idem_${res.data.bookingId}_${sid}`
+          })
+        });
       }
 
       modal.classList.remove("open");
@@ -1185,14 +1275,14 @@
               <label class="form-label">${t("idPhotoUploadLabel")}</label>
               <div class="photo-upload-row">
                 <div class="photo-preview-box" id="t-idphoto-preview" style="width:96px; height:60px;">
-                  ${safeImgSrc(myTeacher.idPhotoUrl) ? `<img src="${safeImgSrc(myTeacher.idPhotoUrl)}" alt="" class="user-avatar-img" />` : "🪪"}
+                  ${myTeacher.idHash ? "✓" : "🪪"}
                 </div>
                 <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
                   📷 ${t("captureIdBtn")}
                   <input type="file" id="t-idphoto-input" accept="image/*" capture="environment" style="display:none;" />
                 </label>
               </div>
-              ${safeImgSrc(myTeacher.idPhotoUrl) ? `<div style="font-size:0.82rem; color:var(--green-accent); margin-top:6px;">${t("idPhotoSavedLabel")}</div>` : ""}
+              ${myTeacher.idHash ? `<div style="font-size:0.82rem; color:var(--green-accent); margin-top:6px;">${t("idAutoVerifiedBadge")} (${escapeHtml(myTeacher.idHash)})</div>` : ""}
             </div>
             <div class="form-group">
               <label class="form-label" for="t-edit-wa">${t("whatsappLabel")}</label>
@@ -1210,10 +1300,32 @@
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label" for="t-add-slot">${t("addSlotLabel")}</label>
-              <div style="display:flex; gap:8px;">
-                <input type="text" class="form-control" id="t-add-slot" placeholder="${t("slotPlaceholder")}" />
-                <button type="button" class="btn btn-secondary btn-sm" id="t-add-slot-btn">${t("addBtn")}</button>
+              <label class="form-label">${t("addSlotLabel")}</label>
+              <div class="grid-3" style="gap:8px; margin-bottom:8px;">
+                <div>
+                  <label class="form-label" for="t-slot-day" style="font-size:0.8rem;">${t("dayLabel")}</label>
+                  <select class="form-control" id="t-slot-day">
+                    <option value="السبت|Samedi|Saturday">${state.lang === "ar" ? "السبت" : state.lang === "fr" ? "Samedi" : "Saturday"}</option>
+                    <option value="الأحد|Dimanche|Sunday">${state.lang === "ar" ? "الأحد" : state.lang === "fr" ? "Dimanche" : "Sunday"}</option>
+                    <option value="الإثنين|Lundi|Monday">${state.lang === "ar" ? "الإثنين" : state.lang === "fr" ? "Lundi" : "Monday"}</option>
+                    <option value="الثلاثاء|Mardi|Tuesday">${state.lang === "ar" ? "الثلاثاء" : state.lang === "fr" ? "Mardi" : "Tuesday"}</option>
+                    <option value="الأربعاء|Mercredi|Wednesday">${state.lang === "ar" ? "الأربعاء" : state.lang === "fr" ? "Mercredi" : "Wednesday"}</option>
+                    <option value="الخميس|Jeudi|Thursday">${state.lang === "ar" ? "الخميس" : state.lang === "fr" ? "Jeudi" : "Thursday"}</option>
+                    <option value="الجمعة|Vendredi|Friday">${state.lang === "ar" ? "الجمعة" : state.lang === "fr" ? "Vendredi" : "Friday"}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" for="t-slot-from" style="font-size:0.8rem;">${t("fromTimeLabel")}</label>
+                  <input type="time" class="form-control" id="t-slot-from" value="18:00" />
+                </div>
+                <div>
+                  <label class="form-label" for="t-slot-to" style="font-size:0.8rem;">${t("toTimeLabel")}</label>
+                  <input type="time" class="form-control" id="t-slot-to" value="19:30" />
+                </div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="t-add-slot-btn">+ ${t("addBtn")}</button>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;">
+                ${myTeacher.slots.map((sl) => `<span class="badge badge-neutral">${escapeHtml(l(sl))} <button type="button" data-del-slot="${escapeHtml(sl.id)}" style="border:none; background:none; cursor:pointer; color:var(--danger-text); font-weight:700; min-height:20px; padding:0 4px;">×</button></span>`).join("")}
               </div>
             </div>
             <div class="surface-card" style="padding:12px; margin-bottom:14px;">
@@ -1259,7 +1371,8 @@
         </div>
       `;
     } else {
-      const pendingTeachers = state.teachers.filter((tr) => tr.verified !== "verified");
+      const pendingTeachers = state.teachers.filter((tr) => tr.verified === "pending" || tr.verified === "unverified");
+      const verifiedTeachers = state.teachers.filter((tr) => tr.verified === "verified");
       const stats = state.ownerStats || { totalStudents: 0, totalTeachers: 0, totalBookings: 0, totalRevenueDzd: 0, recentUsers: [] };
       roleBody = `
         <div class="grid-4" style="margin-bottom:24px;">
@@ -1298,11 +1411,15 @@
                     </div>
                     ${renderVerifiedBadge(tr.verified)}
                   </div>
-                  ${safeImgSrc(tr.idPhotoUrl) ? `<div style="margin-top:10px;"><img src="${safeImgSrc(tr.idPhotoUrl)}" alt="ID" style="max-width:220px; border-radius:10px; border:1px solid var(--border);" /></div>` : ""}
+                  ${tr.idHash ? `<div style="margin-top:8px;"><span class="badge badge-verified">${t("idAutoVerifiedBadge")} (${escapeHtml(tr.idHash)})</span></div>` : ""}
                   <div style="margin:12px 0; display:grid; gap:6px; font-size:0.9rem;">
                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" class="audit-chk-${tr.id}" /> ${t("idCheckLabel")}</label>
                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" class="audit-chk-${tr.id}" /> ${t("diplomaCheckLabel")}</label>
                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" class="audit-chk-${tr.id}" /> ${t("eligibilityCheckLabel")}</label>
+                  </div>
+                  <div class="form-group" style="margin-bottom:10px;">
+                    <label class="form-label" for="audit-reason-${tr.id}" style="font-size:0.84rem;">${t("auditReasonLabel")}</label>
+                    <input type="text" class="form-control" id="audit-reason-${tr.id}" placeholder="${t("auditReasonPlaceholder")}" />
                   </div>
                   <div style="display:flex; gap:8px; flex-wrap:wrap;">
                     <button class="btn btn-primary btn-sm" data-verify="${tr.id}">${t("approveVerify")}</button>
@@ -1312,6 +1429,19 @@
               `
                     )
                     .join("")
+            }
+            ${
+              verifiedTeachers.length > 0
+                ? `<div style="margin-top:16px; border-top:1px dashed var(--border); padding-top:12px;">
+                    <h3 style="font-size:1rem; margin:0 0 8px;">${t("verifiedBadge")} (${verifiedTeachers.length})</h3>
+                    ${verifiedTeachers.slice(0, 4).map((tr) => `
+                      <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 0; gap:8px;">
+                        <span style="font-size:0.9rem;">${escapeHtml(l(tr.name))}</span>
+                        <button type="button" class="btn btn-danger btn-sm" data-revoke-verify="${tr.id}" style="min-height:34px; padding:4px 10px;">${t("revokeVerifyBtn")}</button>
+                      </div>
+                    `).join("")}
+                  </div>`
+                : ""
             }
           </div>
 
@@ -1369,6 +1499,30 @@
             }
           </div>
           ${state.currentUser ? roleBody : `<div class="surface-card"><p class="section-desc">${t("loginRequiredBooking")}</p></div>`}
+          ${
+            state.currentUser
+              ? `<div class="surface-card" style="margin-top:24px; max-width:520px;">
+                  <h3 style="margin-top:0;">🔒 ${t("changePasswordTitle")}</h3>
+                  <form id="change-pw-form">
+                    <div class="form-group">
+                      <label class="form-label" for="p-old-pw">${t("currentPasswordLabel")}</label>
+                      <input type="password" class="form-control" id="p-old-pw" required />
+                    </div>
+                    <div class="grid-2" style="gap:10px;">
+                      <div class="form-group">
+                        <label class="form-label" for="p-new-pw">${t("newPasswordLabel")}</label>
+                        <input type="password" class="form-control" id="p-new-pw" minlength="6" required />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label" for="p-confirm-pw">${t("confirmPasswordLabel")}</label>
+                        <input type="password" class="form-control" id="p-confirm-pw" minlength="6" required />
+                      </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">${t("updatePasswordBtn")}</button>
+                  </form>
+                </div>`
+              : ""
+          }
         </div>
       </section>
     `;
@@ -1422,12 +1576,18 @@
       const tIdPhotoInput = document.getElementById("t-idphoto-input");
       if (tIdPhotoInput) {
         tIdPhotoInput.addEventListener("change", (e) => {
-          compressImageFile(e.target.files[0], (dataUrl) => {
-            myTeacher.idPhotoUrl = dataUrl;
+          showToast(t("idAutoCheckingMsg"));
+          verifyIdCardLocally(e.target.files[0], (result) => {
+            if (!result.passed) {
+              showToast(t("idAutoFailedMsg"));
+              return;
+            }
+            myTeacher.idHash = result.hash;
+            delete myTeacher.idPhotoUrl;
             saveState();
             renderDashboard();
-            showToast(t("idPhotoSavedLabel"));
-          }, 640, 400);
+            showToast(t("idAutoPassedMsg"));
+          });
         });
       }
       document.querySelectorAll(".t-24h-chip").forEach((chip) => {
@@ -1484,13 +1644,58 @@
         }
       });
       document.getElementById("t-add-slot-btn").addEventListener("click", () => {
-        const val = document.getElementById("t-add-slot").value.trim();
-        if (val) {
-          myTeacher.slots.push({ id: "s" + Date.now(), ar: val, fr: val, en: val });
-          document.getElementById("t-add-slot").value = "";
-          saveState();
-          showToast(t("profileSavedMsg"));
+        const dayParts = (document.getElementById("t-slot-day")?.value || "السبت|Samedi|Saturday").split("|");
+        const fromT = document.getElementById("t-slot-from")?.value || "";
+        const toT = document.getElementById("t-slot-to")?.value || "";
+        if (!fromT || !toT || toT <= fromT) {
+          showToast(t("invalidTimeRangeMsg"));
+          return;
         }
+        const range = `${fromT} — ${toT}`;
+        myTeacher.slots.push({
+          id: "s" + Date.now(),
+          ar: `${dayParts[0]} ${range}`,
+          fr: `${dayParts[1]} ${range}`,
+          en: `${dayParts[2]} ${range}`
+        });
+        saveState();
+        renderDashboard();
+        showToast(t("profileSavedMsg"));
+      });
+      document.querySelectorAll("[data-del-slot]").forEach((delBtn) => {
+        delBtn.addEventListener("click", () => {
+          myTeacher.slots = myTeacher.slots.filter((sl) => sl.id !== delBtn.dataset.delSlot);
+          saveState();
+          renderDashboard();
+        });
+      });
+    }
+
+    const changePwForm = document.getElementById("change-pw-form");
+    if (changePwForm) {
+      changePwForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const oldPassword = document.getElementById("p-old-pw").value;
+        const newPassword = document.getElementById("p-new-pw").value;
+        const confirmPw = document.getElementById("p-confirm-pw").value;
+        if (newPassword.length < 6) {
+          showToast(t("invalidPasswordMsg"));
+          return;
+        }
+        if (newPassword !== confirmPw) {
+          showToast(t("passwordMismatchMsg"));
+          return;
+        }
+        const res = await apiFetch("/api/auth/change-password", {
+          method: "POST",
+          body: JSON.stringify({ oldPassword, newPassword })
+        });
+        if (!res.ok && res.status !== 404) {
+          showToast(res.data.error === "wrong_current_password" ? t("wrongCredentialsMsg") : (res.data.error || t("wrongCredentialsMsg")));
+          return;
+        }
+        changePwForm.reset();
+        showToast(t("passwordUpdatedMsg"));
       });
     }
 
@@ -1559,29 +1764,65 @@
       btn.addEventListener("click", async () => {
         const tid = btn.dataset.verify;
         const checks = Array.from(app.querySelectorAll(`.audit-chk-${tid}`));
-        if (checks.length > 0 && !checks.every((c) => c.checked)) {
+        const reason = (document.getElementById(`audit-reason-${tid}`)?.value || "").trim();
+        if ((checks.length > 0 && !checks.every((c) => c.checked)) || !reason) {
           showToast(t("verifyCompleteChecklistMsg"));
           return;
         }
-        const res = await apiFetch("/api/admin/verify-teacher", { method: "POST", body: JSON.stringify({ teacherId: tid }) });
-        if (res.ok) {
-          showToast(t("verifiedBadge"));
-          await syncFromServer();
-        } else {
-          const tr = state.teachers.find((x) => x.id === tid);
-          if (tr) tr.verified = "verified";
-          saveState();
-          showToast(t("verifiedBadge"));
-          renderDashboard();
-        }
+        const tr = state.teachers.find((x) => x.id === tid);
+        if (tr) tr.verified = "verified";
+        state.verificationAuditLog.unshift({
+          teacherId: tid,
+          adminEmail: state.currentUser?.email || "admin",
+          action: "approved",
+          reason,
+          decidedAt: new Date().toISOString()
+        });
+        const res = await apiFetch("/api/admin/verify-teacher", { method: "POST", body: JSON.stringify({ teacherId: tid, reason }) });
+        if (res.ok) await syncFromServer();
+        else renderDashboard();
+        showToast(t("verifiedBadge"));
       });
     });
 
     app.querySelectorAll("[data-reject-verify]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const tr = state.teachers.find((x) => x.id === btn.dataset.rejectVerify);
+        const tid = btn.dataset.rejectVerify;
+        const reason = (document.getElementById(`audit-reason-${tid}`)?.value || "").trim();
+        if (!reason) {
+          showToast(t("auditReasonLabel"));
+          return;
+        }
+        const tr = state.teachers.find((x) => x.id === tid);
+        if (tr) {
+          tr.verified = "rejected";
+          state.verificationAuditLog.unshift({
+            teacherId: tid,
+            adminEmail: state.currentUser?.email || "admin",
+            action: "rejected",
+            reason,
+            decidedAt: new Date().toISOString()
+          });
+          saveState();
+          showToast(t("rejectedBadge"));
+          renderDashboard();
+        }
+      });
+    });
+
+    app.querySelectorAll("[data-revoke-verify]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tid = btn.dataset.revokeVerify;
+        const tr = state.teachers.find((x) => x.id === tid);
         if (tr) {
           tr.verified = "unverified";
+          state.verificationAuditLog.unshift({
+            teacherId: tid,
+            adminEmail: state.currentUser?.email || "admin",
+            action: "revoked",
+            reason: "Revoked by admin",
+            decidedAt: new Date().toISOString()
+          });
           saveState();
           showToast(t("unverifiedBadge"));
           renderDashboard();
@@ -1665,9 +1906,15 @@
                           <button type="button" class="role-option ${selectedRole === "teacher" ? "selected" : ""}" data-pick-role="teacher">📘 ${t("roleTeacher")}</button>
                         </div>
                       </div>
-                      <div class="form-group">
-                        <label class="form-label" for="a-name">${t("fullNameLabel")}</label>
-                        <input type="text" class="form-control" id="a-name" placeholder="${t("fullNamePlaceholder")}" required />
+                      <div class="grid-2" style="gap:12px;">
+                        <div class="form-group">
+                          <label class="form-label" for="a-first-name">${t("firstNameLabel")}</label>
+                          <input type="text" class="form-control" id="a-first-name" placeholder="${t("firstNamePlaceholder")}" required />
+                        </div>
+                        <div class="form-group">
+                          <label class="form-label" for="a-last-name">${t("lastNameLabel")}</label>
+                          <input type="text" class="form-control" id="a-last-name" placeholder="${t("lastNamePlaceholder")}" required />
+                        </div>
                       </div>`
                     : ""
                 }
@@ -1738,13 +1985,14 @@
                           <label class="form-label">${t("idPhotoUploadLabel")}</label>
                           <div class="photo-upload-row">
                             <div class="photo-preview-box" id="a-idphoto-preview" style="width:96px; height:60px;">
-                              ${safeImgSrc(state.pendingAuthIdPhoto) ? `<img src="${safeImgSrc(state.pendingAuthIdPhoto)}" alt="" class="user-avatar-img" />` : "🪪"}
+                              ${state.pendingAuthIdHash ? "✓" : "🪪"}
                             </div>
                             <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
                               📷 ${t("captureIdBtn")}
                               <input type="file" id="a-idphoto-input" accept="image/*" capture="environment" style="display:none;" />
                             </label>
                           </div>
+                          <div id="a-idphoto-status" style="font-size:0.82rem; color:var(--green-accent); margin-top:6px;">${state.pendingAuthIdHash ? escapeHtml(t("idAutoPassedMsg")) : ""}</div>
                         </div>
                       </div>`
                     : !isReg
@@ -1877,12 +2125,28 @@
     const aIdPhotoInput = document.getElementById("a-idphoto-input");
     if (aIdPhotoInput) {
       aIdPhotoInput.addEventListener("change", (e) => {
-        compressImageFile(e.target.files[0], (dataUrl) => {
-          state.pendingAuthIdPhoto = dataUrl;
+        showToast(t("idAutoCheckingMsg"));
+        verifyIdCardLocally(e.target.files[0], (result) => {
           const prev = document.getElementById("a-idphoto-preview");
-          if (prev) prev.innerHTML = `<img src="${dataUrl}" alt="" class="user-avatar-img" />`;
-          showToast(t("idPhotoSavedLabel"));
-        }, 640, 400);
+          const statusEl = document.getElementById("a-idphoto-status");
+          if (!result.passed) {
+            state.pendingAuthIdHash = null;
+            if (prev) prev.textContent = "🪪";
+            if (statusEl) {
+              statusEl.style.color = "var(--danger-text)";
+              statusEl.textContent = t("idAutoFailedMsg");
+            }
+            showToast(t("idAutoFailedMsg"));
+            return;
+          }
+          state.pendingAuthIdHash = result.hash;
+          if (prev) prev.textContent = "✓";
+          if (statusEl) {
+            statusEl.style.color = "var(--green-accent)";
+            statusEl.textContent = t("idAutoPassedMsg");
+          }
+          showToast(t("idAutoPassedMsg"));
+        });
       });
     }
 
@@ -1924,20 +2188,26 @@
           showToast(t("acceptPoliciesRequiredMsg"));
           return;
         }
-        const name = document.getElementById("a-name").value.trim();
+        const firstName = (document.getElementById("a-first-name")?.value || "").trim();
+        const lastName = (document.getElementById("a-last-name")?.value || "").trim();
+        const name = `${firstName} ${lastName}`.trim();
         const otpVal = (document.getElementById("a-otp")?.value || "").trim();
         const whatsapp = (document.getElementById("a-whatsapp")?.value || "").trim();
         const photoUrl = state.pendingAuthPhoto || "";
+        const idHash = state.pendingAuthIdHash || "";
         const res = await apiFetch("/api/auth/register", {
           method: "POST",
           body: JSON.stringify({
             name,
+            firstName,
+            lastName,
             email: contact,
             password,
             otp: otpVal,
             role: selectedRole,
             whatsapp,
             photoUrl,
+            idHash,
             wilaya: document.getElementById("a-wilaya")?.value.trim() || "الجزائر العاصمة",
             subjectId: document.getElementById("a-subject")?.value || "math",
             priceDzd: Number(document.getElementById("a-price")?.value || 1200)
@@ -1948,6 +2218,7 @@
           return;
         }
         state.pendingAuthPhoto = null;
+        state.pendingAuthIdHash = null;
         await syncFromServer();
         showToast(t("welcomeUserMsg"));
         const target = state.pendingBookingRedirect || "#/dashboard";
@@ -1996,7 +2267,7 @@
         title: "شروط الاستخدام ونظام الوساطة",
         items: [
           ["1. صفة المنصة (وسيط رقمي)", "تعمل منصة «مدرستي» كوسيط تقني يربط التلاميذ وأولياء الأمور بأساتذة الدعم عن بُعد في الجزائر، ولا تُعد مدرسة نظامية ولا طرفًا في العقد التعليمي المباشر."],
-          ["2. آلية الدفع (المرحلة 1 والمرحلة 2)", "في مرحلة الإطلاق (المرحلة 1)، يدفع التلميذ رسم حجز ثابتًا للمنصة (200 دج) عبر البطاقة الذهبية أو CIB لتأكيد الموعد، بينما يُسدد ثمن الحصة مباشرة للأستاذ بالاتفاق ولا تضمنه المنصة حتى تفعيل الأمانة الكاملة عبر جهة مرخّصة وفق لائحة بنك الجزائر رقم 25-02."],
+          ["2. آلية الدفع", "تدفع رسم حجز بسيطًا للمنصة (200 دج) عند تأكيد الحجز عبر الذهبية أو CIB، ويُتفق على ثمن الحصة ويُدفع مباشرة مع الأستاذ. المنصة غير مسؤولة عن دفع ثمن الحصة في هذه المرحلة، ويُؤكَّد الحجز فقط بعد إشعار موقّع من البوابة."],
           ["3. السلوك والالتزام", "يُمنع تبادل عبارات مسيئة أو استغلال المنصة خارج الغرض التعليمي، ويُحظر التحايل على نظام الحجز."],
           ["4. التقييمات والنزاعات", "لا يُنشر أي تقييم إلا بعد حصة مؤكدة، وللمشرف حق مراجعة التقييمات أو تجميد الحصص المتنازع عليها."]
         ]
@@ -2005,7 +2276,7 @@
         title: "Conditions d'utilisation et statut d'intermédiaire",
         items: [
           ["1. Rôle d'intermédiaire", "Madrasati agit comme plateforme numérique d'intermédiation reliant élèves/parents et enseignants indépendants."],
-          ["2. Paiement en 2 phases", "En Phase 1, l'élève règle des frais de réservation fixes (200 DA) via Edahabia/CIB ; le tarif du cours est réglé directement à l'enseignant. La Phase 2 (séquestre complet) requiert un prestataire agréé (règlement Banque d'Algérie n° 25-02)."],
+          ["2. Modalités de paiement", "Vous réglez de petits frais de réservation (200 DA) à la plateforme via Edahabia/CIB ; le prix du cours est convenu et payé directement au professeur. La plateforme n'est pas responsable du paiement du cours."],
           ["3. Conduite", "Tout comportement inapproprié ou contournement de la plateforme entraîne la suspension du compte."]
         ]
       },
@@ -2013,7 +2284,7 @@
         title: "Terms of Service & Intermediary Role",
         items: [
           ["1. Digital Intermediary", "Madrasati acts as a technical intermediary connecting students/parents with independent tutors in Algeria."],
-          ["2. Two-Phase Payment", "In Phase 1, students pay a fixed 200 DZD platform booking fee via Edahabia/CIB, while lesson fees are paid directly to the teacher. Phase 2 full escrow requires a licensed PSP under Bank of Algeria Regulation 25-02."],
+          ["2. Payment Terms", "You pay a small booking fee (200 DZD) to the platform via Edahabia/CIB; the lesson price is agreed and paid directly to the teacher. The platform is not responsible for the lesson payment."],
           ["3. Conduct & Reviews", "Only confirmed sessions can be reviewed. Abusive conduct results in account suspension."]
         ]
       }

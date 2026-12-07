@@ -1,14 +1,9 @@
 /**
- * Vercel Serverless Function: Secure Admin & User Login
- * Sets an HMAC-signed HttpOnly, SameSite=Strict, Secure session cookie.
+ * Vercel Serverless Function: Secure Admin & User Login (uses shared api/_auth.js)
  */
 import crypto from "crypto";
-
-function signSession(payloadObj, secret) {
-  const data = Buffer.from(JSON.stringify(payloadObj)).toString("base64url");
-  const sig = crypto.createHmac("sha256", secret).update(data).digest("base64url");
-  return `${data}.${sig}`;
-}
+import { signToken, verifyPasswordScrypt } from "../_auth.js";
+import { getSql, ensureBookingsTable } from "../_db.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -25,34 +20,56 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: "wrong_credentials" });
   }
 
-  const isAdminMatch =
-    (cleanEmail === adminEmail || cleanEmail === ownerEmail) &&
-    password.length === adminPassword.length &&
-    crypto.timingSafeEqual(Buffer.from(password), Buffer.from(adminPassword));
-
-  if (!isAdminMatch) {
-    return res.status(401).json({ error: "wrong_credentials" });
+  let matchedUser = null;
+  const sql = getSql();
+  if (sql) {
+    await ensureBookingsTable(sql);
+    const rows = await sql`SELECT * FROM users WHERE email = ${cleanEmail} LIMIT 1`;
+    if (rows.length > 0 && verifyPasswordScrypt(password, rows[0].password_hash)) {
+      const r = rows[0];
+      matchedUser = {
+        id: r.id,
+        name: r.name,
+        email: r.email,
+        role: r.role,
+        whatsapp: r.whatsapp || "",
+        photoUrl: "",
+        plan: "free",
+        monthlyBookingsUsed: 0,
+        monthlyBookingLimit: 2,
+        children: [{ ar: r.name, fr: r.name, en: r.name }]
+      };
+    }
   }
 
-  const secret = process.env.SESSION_SECRET || process.env.DATABASE_URL || "madrasati_vercel_session_key_2026";
-  const csrfToken = crypto.randomBytes(16).toString("hex");
-  const user = {
-    id: "u_admin",
-    name: "مشرف المنصة",
-    email: cleanEmail,
-    role: "admin",
-    whatsapp: "",
-    photoUrl: "",
-    plan: "paid",
-    monthlyBookingsUsed: 0,
-    monthlyBookingLimit: 999,
-    children: []
-  };
+  if (!matchedUser) {
+    const isAdminMatch =
+      (cleanEmail === adminEmail || cleanEmail === ownerEmail) &&
+      password.length === adminPassword.length &&
+      crypto.timingSafeEqual(Buffer.from(password), Buffer.from(adminPassword));
 
-  const token = signSession({ user, csrfToken, exp: Date.now() + 86400 * 7 * 1000 }, secret);
+    if (!isAdminMatch) {
+      return res.status(401).json({ error: "wrong_credentials" });
+    }
+    matchedUser = {
+      id: "u_admin",
+      name: "مشرف المنصة",
+      email: cleanEmail,
+      role: "admin",
+      whatsapp: "",
+      photoUrl: "",
+      plan: "paid",
+      monthlyBookingsUsed: 0,
+      monthlyBookingLimit: 999,
+      children: []
+    };
+  }
+
+  const csrfToken = crypto.randomBytes(16).toString("hex");
+  const token = signToken({ user: matchedUser, csrfToken, exp: Date.now() + 86400 * 7 * 1000 });
   res.setHeader(
     "Set-Cookie",
     `madrasati_session=${token}; HttpOnly; SameSite=Strict; Secure; Path=/; Max-Age=${86400 * 7}`
   );
-  return res.status(200).json({ user, csrfToken });
+  return res.status(200).json({ user: matchedUser, csrfToken });
 }

@@ -1,31 +1,11 @@
 /**
  * Vercel Serverless Function: Cloud Postgres Bootstrap & Signed Session Reader
  */
-import crypto from "crypto";
+import { readSessionFromReq } from "./_auth.js";
 import { getSql, ensureBookingsTable } from "./_db.js";
 
-function readSignedSession(cookieHeader, secret) {
-  if (!cookieHeader) return null;
-  const match = cookieHeader.match(/(?:^|;\s*)madrasati_session=([^;]+)/);
-  if (!match) return null;
-  const [data, sig] = match[1].split(".");
-  if (!data || !sig) return null;
-  const expected = crypto.createHmac("sha256", secret).update(data).digest("base64url");
-  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
-    if (!parsed.exp || parsed.exp < Date.now()) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
 export default async function handler(req, res) {
-  const secret = process.env.SESSION_SECRET || process.env.DATABASE_URL || "madrasati_vercel_session_key_2026";
-  const session = readSignedSession(req.headers.cookie || "", secret);
+  const session = readSessionFromReq(req);
   const sql = getSql();
 
   if (!sql) {

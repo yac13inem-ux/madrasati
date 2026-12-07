@@ -49,6 +49,17 @@ export async function ensureBookingsTable(sql) {
     )
   `;
   await sql`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'student',
+      whatsapp TEXT DEFAULT '',
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `;
+  await sql`
     CREATE TABLE IF NOT EXISTS verification_audit_log (
       id TEXT PRIMARY KEY,
       teacher_id TEXT NOT NULL,

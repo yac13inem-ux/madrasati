@@ -1495,7 +1495,7 @@
               verifiedTeachers.length > 0
                 ? `<div style="margin-top:16px; border-top:1px dashed var(--border); padding-top:12px;">
                     <h3 style="font-size:1rem; margin:0 0 8px;">${t("verifiedBadge")} (${verifiedTeachers.length})</h3>
-                    ${verifiedTeachers.slice(0, 4).map((tr) => `
+                    ${verifiedTeachers.map((tr) => `
                       <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 0; gap:8px;">
                         <span style="font-size:0.9rem;">${escapeHtml(l(tr.name))}</span>
                         <button type="button" class="btn btn-danger btn-sm" data-revoke-verify="${tr.id}" style="min-height:34px; padding:4px 10px;">${t("revokeVerifyBtn")}</button>
@@ -1813,7 +1813,7 @@
           method: "POST",
           body: JSON.stringify({ oldPassword, newPassword })
         });
-        if (!res.ok && res.status !== 404) {
+        if (!res.ok) {
           showToast(res.data.error === "wrong_current_password" ? t("wrongCredentialsMsg") : (res.data.error || t("wrongCredentialsMsg")));
           return;
         }
@@ -1892,6 +1892,11 @@
           showToast(t("verifyCompleteChecklistMsg"));
           return;
         }
+        const res = await apiFetch("/api/admin/verify-teacher", { method: "POST", body: JSON.stringify({ teacherId: tid, action: "approved", reason }) });
+        if (!res.ok) {
+          showToast(res.data.error || "Verification error");
+          return;
+        }
         const tr = state.teachers.find((x) => x.id === tid);
         if (tr) tr.verified = "verified";
         state.verificationAuditLog.unshift({
@@ -1901,19 +1906,22 @@
           reason,
           decidedAt: new Date().toISOString()
         });
-        const res = await apiFetch("/api/admin/verify-teacher", { method: "POST", body: JSON.stringify({ teacherId: tid, reason }) });
-        if (res.ok) await syncFromServer();
-        else renderDashboard();
+        await syncFromServer();
         showToast(t("verifiedBadge"));
       });
     });
 
     app.querySelectorAll("[data-reject-verify]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const tid = btn.dataset.rejectVerify;
         const reason = (document.getElementById(`audit-reason-${tid}`)?.value || "").trim();
         if (!reason) {
           showToast(t("auditReasonLabel"));
+          return;
+        }
+        const res = await apiFetch("/api/admin/verify-teacher", { method: "POST", body: JSON.stringify({ teacherId: tid, action: "rejected", reason }) });
+        if (!res.ok) {
+          showToast(res.data.error || "Verification error");
           return;
         }
         const tr = state.teachers.find((x) => x.id === tid);
@@ -1934,8 +1942,13 @@
     });
 
     app.querySelectorAll("[data-revoke-verify]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const tid = btn.dataset.revokeVerify;
+        const res = await apiFetch("/api/admin/verify-teacher", { method: "POST", body: JSON.stringify({ teacherId: tid, action: "revoked", reason: "Revoked by admin" }) });
+        if (!res.ok) {
+          showToast(res.data.error || "Revoke error");
+          return;
+        }
         const tr = state.teachers.find((x) => x.id === tid);
         if (tr) {
           tr.verified = "unverified";

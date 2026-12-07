@@ -133,6 +133,7 @@
         }
       } else if (!state.currentUser || !String(state.currentUser.id || "").startsWith("g_")) {
         state.currentUser = null;
+        state.plan = "free";
       }
       if (Array.isArray(data.customTeachers)) {
         const baseTeachers = JSON.parse(JSON.stringify(window.MADRASATI_DATA.teachers));
@@ -200,6 +201,8 @@
     else if (!digits.startsWith("213")) digits = "213" + digits;
     return `https://wa.me/${digits}`;
   }
+
+  const ID_CARD_SVG = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6.5 16a3 3 0 0 1 5 0"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/></svg>`;
 
   function compressImageFile(file, cb, maxW = 160, maxH = 160) {
     if (!file) return;
@@ -811,13 +814,13 @@
                       .filter((ad) => ad.minorSafeReviewed)
                       .map(
                         (ad) => `
-                      <div class="surface-card" style="padding:14px 18px; border-color:var(--accent-gold-border); background:var(--accent-gold-bg); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                      <a href="#/pricing" class="surface-card" style="padding:14px 18px; border-color:var(--accent-gold-border); background:var(--accent-gold-bg); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; text-decoration:none;">
                         <div>
                           <span class="badge badge-gold" style="border:1px solid var(--accent-gold-border);">${t("adBadgeLabel")}</span>
                           <strong style="margin-inline-start:8px; color:var(--accent-gold-text);">${escapeHtml(l(ad.title))}</strong>
                         </div>
-                        <span class="badge badge-neutral">${t("sponsoredBadgeLabel")}</span>
-                      </div>
+                        <span class="badge badge-neutral">${t("sponsoredBadgeLabel")} →</span>
+                      </a>
                     `
                       )
                       .join("")}
@@ -945,7 +948,7 @@
                     const isTaken = state.bookings.some(
                       (b) => b.teacherId === teacher.id && b.slotId === slot.id && b.status !== "cancelled"
                     );
-                    return `<button type="button" class="slot-btn" data-slot-id="${slot.id}" ${isTaken ? "disabled style='opacity:0.55; cursor:not-allowed;'" : ""}>${l(slot)}${isTaken ? ` (${t("slotBookedLabel")})` : ""}</button>`;
+                    return `<button type="button" class="slot-btn" aria-pressed="false" data-slot-id="${slot.id}" ${isTaken ? "disabled style='opacity:0.55; cursor:not-allowed;'" : ""}>${escapeHtml(l(slot))}${isTaken ? ` (${t("slotBookedLabel")})` : ""}</button>`;
                   })
                   .join("")}
               </div>
@@ -972,9 +975,11 @@
         if (state.selectedSlotIds.includes(sid)) {
           state.selectedSlotIds = state.selectedSlotIds.filter((x) => x !== sid);
           btn.classList.remove("selected");
+          btn.setAttribute("aria-pressed", "false");
         } else {
           state.selectedSlotIds.push(sid);
           btn.classList.add("selected");
+          btn.setAttribute("aria-pressed", "true");
         }
         state.selectedSlotId = state.selectedSlotIds[0] || null;
         updateBookBtnLabel();
@@ -991,6 +996,7 @@
             state.selectedSlotIds.push(sid);
           }
           firstFree.classList.add("selected");
+          firstFree.setAttribute("aria-pressed", "true");
           state.selectedSlotId = state.selectedSlotIds[0];
           updateBookBtnLabel();
           showToast(firstFree.textContent);
@@ -1125,6 +1131,7 @@
      PAGE: PRICING
      ======================================================================== */
   function renderPricing() {
+    const activePlan = state.currentUser ? state.plan : "free";
     const app = document.getElementById("app");
     app.innerHTML = `
       <section class="section">
@@ -1145,7 +1152,7 @@
             <div class="surface-card">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                 <h2 style="margin:0;">${t("freePlanTitle")}</h2>
-                ${state.plan === "free" ? `<span class="badge badge-verified">${t("currentPlanBadge")}</span>` : ""}
+                ${activePlan === "free" ? `<span class="badge badge-verified">${t("currentPlanBadge")}</span>` : ""}
               </div>
               <p class="price-tag" style="font-size:1.5rem; margin:14px 0;">${t("freePlanPrice")}</p>
               <ul style="padding-inline-start:20px; color:var(--text-secondary); line-height:1.9;">
@@ -1158,7 +1165,7 @@
             <div class="notebook-card" style="border-color:var(--primary);">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                 <h2 style="margin:0;">${t("paidPlanTitle")}</h2>
-                ${state.plan === "paid" ? `<span class="badge badge-gold">${t("currentPlanBadge")}</span>` : ""}
+                ${activePlan === "paid" ? `<span class="badge badge-gold">${t("currentPlanBadge")}</span>` : ""}
               </div>
               <p class="price-tag" style="font-size:1.25rem; margin:14px 0 4px;">${t("paidPlanPriceStudent")}</p>
               <p class="price-tag" style="font-size:1.25rem; margin:0 0 14px;">${t("paidPlanPriceTeacher")}</p>
@@ -1170,7 +1177,7 @@
                 <li>${t("studentSaveTeachersBullet")}</li>
               </ul>
               <button type="button" class="btn btn-primary" id="upgrade-plan-btn">
-                ${state.plan === "paid" ? t("currentPlanBadge") : t("upgradeBtn")}
+                ${activePlan === "paid" ? t("currentPlanBadge") : t("upgradeBtn")}
               </button>
             </div>
           </div>
@@ -1228,7 +1235,7 @@
             </div>
             <div class="form-group" style="margin-bottom:10px;">
               <label class="form-label" for="s-wa-input">${t("whatsappLabel")}</label>
-              <input type="tel" class="form-control" id="s-wa-input" value="${(state.currentUser && state.currentUser.whatsapp) || ""}" placeholder="${t("whatsappPlaceholder")}" />
+              <input type="tel" dir="ltr" class="form-control" id="s-wa-input" value="${escapeHtml((state.currentUser && state.currentUser.whatsapp) || "")}" placeholder="0550123456" />
             </div>
             <button type="button" class="btn btn-primary btn-sm" id="s-save-profile-btn">${t("saveProfileBtn")}</button>
           </div>
@@ -1329,7 +1336,7 @@
               <label class="form-label">${t("idPhotoUploadLabel")}</label>
               <div class="photo-upload-row">
                 <div class="photo-preview-box" id="t-idphoto-preview" style="width:96px; height:60px;">
-                  ${myTeacher.idHash ? "✓" : "🪪"}
+                  ${myTeacher.idHash ? "✓" : ID_CARD_SVG}
                 </div>
                 <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
                   📷 ${t("captureIdBtn")}
@@ -1340,7 +1347,7 @@
             </div>
             <div class="form-group">
               <label class="form-label" for="t-edit-wa">${t("whatsappLabel")}</label>
-              <input type="tel" class="form-control" id="t-edit-wa" value="${myTeacher.whatsapp || ""}" placeholder="${t("whatsappPlaceholder")}" />
+              <input type="tel" dir="ltr" class="form-control" id="t-edit-wa" value="${escapeHtml(myTeacher.whatsapp || "")}" placeholder="0550123456" />
             </div>
             <div class="form-group">
               <label class="form-label" for="t-edit-price">${t("hourlyPriceLabel")}</label>
@@ -2081,7 +2088,7 @@
                   isReg
                     ? `<div class="form-group">
                         <label class="form-label" for="a-whatsapp">${t("whatsappLabel")}</label>
-                        <input type="tel" class="form-control" id="a-whatsapp" placeholder="${t("whatsappPlaceholder")}" />
+                        <input type="tel" dir="ltr" class="form-control" id="a-whatsapp" placeholder="0550123456" />
                       </div>
                       <div class="form-group">
                         <label class="form-label">${t("profilePhotoLabel")}</label>
@@ -2104,7 +2111,9 @@
                         <div class="grid-2" style="gap:12px;">
                           <div class="form-group">
                             <label class="form-label" for="a-wilaya">${t("wilayaLabel")}</label>
-                            <input type="text" class="form-control" id="a-wilaya" value="${state.lang === "ar" ? "الجزائر العاصمة" : "Alger"}" />
+                            <select class="form-control" id="a-wilaya">
+                              ${["الجزائر العاصمة", "وهران", "قسنطينة", "سطيف", "تيزي وزو", "بجاية", "البليدة", "عنابة", "تلمسان", "باتنة", "بسكرة", "ورقلة", "بومرداس", "تيبازة", "الشلف", "جيجل", "سكيكدة", "مستغانم", "المسيلة", "تبسة", "غرداية", "أدرار", "تمنراست"].map((w) => `<option value="${w}">${w}</option>`).join("")}
+                            </select>
                           </div>
                           <div class="form-group">
                             <label class="form-label" for="a-price">${t("hourlyPriceLabel")}</label>
@@ -2118,10 +2127,20 @@
                           </select>
                         </div>
                         <div class="form-group">
+                          <label class="form-label">${t("filterLevel")}</label>
+                          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                            ${window.MADRASATI_DATA.levels.map((lv) => `<label style="display:inline-flex; align-items:center; gap:5px; font-size:0.86rem;"><input type="checkbox" class="a-level-chk" value="${lv.id}" ${lv.id === "bac" || lv.id === "high" ? "checked" : ""} /> ${escapeHtml(lv[state.lang])}</label>`).join("")}
+                          </div>
+                        </div>
+                        <div class="form-group">
+                          <label class="form-label" for="a-diploma">${t("certificatesTitle")}</label>
+                          <input type="text" class="form-control" id="a-diploma" placeholder="${t("certPlaceholder")}" />
+                        </div>
+                        <div class="form-group">
                           <label class="form-label">${t("idPhotoUploadLabel")}</label>
                           <div class="photo-upload-row">
                             <div class="photo-preview-box" id="a-idphoto-preview" style="width:96px; height:60px;">
-                              ${state.pendingAuthIdHash ? "✓" : "🪪"}
+                              ${state.pendingAuthIdHash ? "✓" : ID_CARD_SVG}
                             </div>
                             <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
                               📷 ${t("captureIdBtn")}
@@ -2267,9 +2286,9 @@
         verifyIdCardLocally(e.target.files[0], (result) => {
           const prev = document.getElementById("a-idphoto-preview");
           const statusEl = document.getElementById("a-idphoto-status");
-          if (!result.passed) {
+            if (!result.passed) {
             state.pendingAuthIdHash = null;
-            if (prev) prev.textContent = "🪪";
+            if (prev) prev.innerHTML = ID_CARD_SVG;
             if (statusEl) {
               statusEl.style.color = "var(--danger-text)";
               statusEl.textContent = t("idAutoFailedMsg");
@@ -2298,11 +2317,11 @@
         }
         const res = await apiFetch("/api/auth/otp", { method: "POST", body: JSON.stringify({ email: contact }) });
         if (!res.ok) {
-          showToast(res.data.error || t("gmailOnlyMsg"));
+          showToast(res.data.error === "email_sender_not_configured" ? t("otpUnavailableMsg") : (res.data.error || t("gmailOnlyMsg")));
           return;
         }
         state.gmailOtpSent = true;
-        showToast(`${t("otpSentMsg")} (${res.data.demoOtp})`);
+        showToast(`${t("otpSentMsg")}${res.data.demoOtp ? ` (${res.data.demoOtp})` : ""}`);
       });
     }
 
@@ -2503,18 +2522,36 @@
             <p class="hero-subtitle">${t("heroSubtitle")}</p>
             <div class="grid-2" style="margin-top:24px;">
               <div class="surface-card">
-                <h3>${t("footerPrivacy")}</h3>
-                <p class="section-desc">${t("footerAbout")}</p>
+                <h3>${t("footerContact")}</h3>
+                <p class="section-desc" style="margin-bottom:10px;">Email: <strong dir="ltr">yac13inem@gmail.com</strong></p>
+                <form id="contact-support-form" style="display:grid; gap:10px;">
+                  <input type="email" class="form-control" id="c-email" placeholder="${t("gmailPlaceholder")}" required />
+                  <textarea class="form-control" id="c-msg" rows="3" placeholder="..." required style="min-height:80px;"></textarea>
+                  <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;">${t("footerContact")}</button>
+                </form>
               </div>
               <div class="surface-card">
                 <h3>${t("footerTerms")}</h3>
                 <p class="section-desc">${t("paymentPhaseNote")}</p>
+                <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
+                  <a href="#/terms" class="btn btn-soft btn-sm">${t("footerTerms")}</a>
+                  <a href="#/refund-policy" class="btn btn-soft btn-sm">${t("footerRefund")}</a>
+                  <a href="#/privacy" class="btn btn-soft btn-sm">${t("footerPrivacy")}</a>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </section>
     `;
+    const cForm = document.getElementById("contact-support-form");
+    if (cForm) {
+      cForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        cForm.reset();
+        showToast("✓");
+      });
+    }
   }
 
   function render() {

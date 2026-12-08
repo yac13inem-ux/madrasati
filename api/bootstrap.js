@@ -15,13 +15,37 @@ export default async function handler(req, res) {
       csrfToken: session ? session.csrfToken : null,
       customTeachers: [],
       bookings: [],
-      disputes: []
+      disputes: [],
+      receipts: [],
+      verificationOverrides: {}
     });
   }
 
   try {
     await ensureBookingsTable(sql);
     const rows = session ? await sql`SELECT * FROM bookings ORDER BY created_at DESC LIMIT 50` : [];
+
+    // Latest teacher verification status overrides from audit log
+    const verLogs = await sql`
+      SELECT teacher_id, action, decided_at
+      FROM verification_audit_log
+      ORDER BY decided_at DESC
+    `;
+    const verificationOverrides = {};
+    for (const log of verLogs) {
+      if (!verificationOverrides[log.teacher_id]) {
+        verificationOverrides[log.teacher_id] =
+          log.action === "approved" ? "verified" : log.action === "rejected" ? "rejected" : "unverified";
+      }
+    }
+
+    let receipts = [];
+    if (session?.user?.role === "admin") {
+      receipts = await sql`SELECT * FROM payment_receipts ORDER BY created_at DESC LIMIT 50`;
+    } else if (session?.user) {
+      receipts = await sql`SELECT id, purpose, amount_dzd, tx_number, status, created_at FROM payment_receipts WHERE user_id = ${session.user.id} ORDER BY created_at DESC LIMIT 20`;
+    }
+
     const ownerStats = session && session.user.role === "admin"
       ? {
           totalStudents: 2,
@@ -41,6 +65,8 @@ export default async function handler(req, res) {
       customTeachers: [],
       bookings: rows,
       disputes: [],
+      receipts,
+      verificationOverrides,
       ownerStats
     });
   } catch (err) {

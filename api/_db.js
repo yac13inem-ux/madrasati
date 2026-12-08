@@ -69,4 +69,21 @@ export async function ensureBookingsTable(sql) {
       decided_at TIMESTAMP DEFAULT NOW()
     )
   `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS payment_receipts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_name TEXT NOT NULL,
+      purpose TEXT NOT NULL,
+      booking_id TEXT DEFAULT '',
+      amount_dzd INTEGER NOT NULL,
+      tx_number TEXT UNIQUE NOT NULL,
+      receipt_hash TEXT UNIQUE NOT NULL,
+      receipt_image TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending_review',
+      admin_note TEXT DEFAULT '',
+      created_at TIMESTAMP DEFAULT NOW(),
+      reviewed_at TIMESTAMP
+    )
+  `;
 }

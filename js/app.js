@@ -18,8 +18,9 @@
     gmailOtpSent: false,
     pendingBookingRedirect: null,
     plan: "free", // free | paid
-    monthlyBookingsUsed: 1,
-    monthlyBookingLimit: 2,
+    monthlyBookingsUsed: 0,
+    monthlyBookingLimit: 1,
+    receipts: [],
     children: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialChildren)),
     teachers: JSON.parse(JSON.stringify(window.MADRASATI_DATA.teachers)),
     reviews: JSON.parse(JSON.stringify(window.MADRASATI_DATA.reviews)),
@@ -157,6 +158,13 @@
       if (Array.isArray(data.disputes) && data.user && data.user.role === "admin") {
         state.disputes = data.disputes;
         state.ownerStats = data.ownerStats || null;
+      }
+      state.receipts = Array.isArray(data.receipts) ? data.receipts : [];
+      if (Array.isArray(data.verificationOverrides)) {
+        data.verificationOverrides.forEach((ov) => {
+          const tr = state.teachers.find((x) => x.id === ov.teacher_id);
+          if (tr) tr.verified = ov.action === "approved" ? "verified" : ov.action === "rejected" ? "rejected" : "unverified";
+        });
       }
       render();
     } catch (e) {
@@ -1020,6 +1028,21 @@
     });
   }
 
+  async function sha256Hex(str) {
+    try {
+      if (window.crypto && window.crypto.subtle) {
+        const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      }
+    } catch (_) {}
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return "fallback_" + (h >>> 0).toString(16) + "_" + str.length;
+  }
+
   function openBookingModal(teacher, slotIdsInput) {
     const slotIds = Array.isArray(slotIdsInput) ? slotIdsInput : [slotIdsInput];
     const modal = document.getElementById("booking-modal");
@@ -1029,10 +1052,16 @@
     const totalTeacherFee = teacher.priceDzd * count;
     const cur = t("currency");
     const slotText = slotIds.map((id) => getSlotLabel(teacher, id)).join(" ، ");
+    const needsReceipt = state.plan !== "paid" && state.monthlyBookingsUsed >= 1;
+    let receiptDataUrl = "";
 
     content.innerHTML = `
       <h2 id="booking-modal-title" style="margin-top:0;">${t("confirmBookingTitle")}</h2>
       <p class="section-desc" style="margin-bottom:16px;">${escapeHtml(l(teacher.name))} — <strong>${escapeHtml(slotText)}</strong></p>
+
+      <div class="surface-card" style="padding:12px 14px; margin-bottom:14px; border-color:var(--accent-gold-border); background:var(--accent-gold-bg); color:var(--accent-gold-text); font-size:0.86rem; font-weight:600;">
+        ${t("firstBookingFreeNote")}
+      </div>
 
       <div class="form-group">
         <label class="form-label" for="b-student">${t("selectStudentLabel")}</label>
@@ -1057,10 +1086,24 @@
         </select>
       </div>
 
+      ${needsReceipt ? `
+        <div class="surface-card" style="padding:14px; margin-bottom:16px; border-color:var(--primary);">
+          <strong style="display:block; margin-bottom:10px;">🧾 ${t("receiptUploadTitle")}</strong>
+          <div class="form-group" style="margin-bottom:10px;">
+            <label class="form-label" for="r-tx-number">${t("receiptTxLabel")}</label>
+            <input type="text" class="form-control" id="r-tx-number" placeholder="${t("receiptTxPlaceholder")}" required />
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="r-receipt-input">${t("receiptFileLabel")}</label>
+            <input type="file" class="form-control" id="r-receipt-input" accept="image/*" required />
+          </div>
+        </div>
+      ` : ""}
+
       <div class="surface-card" style="padding:16px; margin-bottom:16px;">
         <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:8px;">
           <span>${t("bookingFeeLabel")} (${count})</span>
-          <strong style="white-space:nowrap;">${bookingFee} ${cur}</strong>
+          <strong style="white-space:nowrap;">${needsReceipt ? `${bookingFee} ${cur}` : `0 ${cur}`}</strong>
         </div>
         <div style="display:flex; justify-content:space-between; gap:12px;">
           <span>${t("teacherFeeLabel")}</span>
@@ -1078,6 +1121,14 @@
 
     modal.classList.add("open");
 
+    if (needsReceipt) {
+      document.getElementById("r-receipt-input").addEventListener("change", (e) => {
+        compressImageFile(e.target.files[0], (dataUrl) => {
+          receiptDataUrl = dataUrl;
+        });
+      });
+    }
+
     document.getElementById("b-session-type").addEventListener("change", (e) => {
       document.getElementById("b-teacher-fee").textContent =
         e.target.value === "trial" ? `0 ${cur}` : `${totalTeacherFee} ${cur}`;
@@ -1092,7 +1143,14 @@
       const studentIndex = Number(document.getElementById("b-student").value);
       const paymentMethod = document.getElementById("b-payment-method").value;
       const studentLabel = l(state.children[studentIndex] || state.children[0]);
+      const txNumber = needsReceipt ? (document.getElementById("r-tx-number").value || "").trim() : "";
 
+      if (needsReceipt && (!txNumber || !receiptDataUrl)) {
+        showToast(t("receiptMissingErr"));
+        return;
+      }
+
+      const createdBookingIds = [];
       for (const sid of slotIds) {
         const res = await apiFetch("/api/bookings", {
           method: "POST",
@@ -1110,18 +1168,43 @@
           showToast(res.data.error || "Booking error");
           return;
         }
-        await apiFetch("/api/payments/checkout", {
-          method: "POST",
-          body: JSON.stringify({
-            bookingId: res.data.bookingId,
-            method: paymentMethod,
-            idempotencyKey: `idem_${res.data.bookingId}_${sid}`
-          })
-        });
+        createdBookingIds.push({ bookingId: res.data.bookingId, sid });
       }
 
-      modal.classList.remove("open");
-      showToast(t("bookingSuccessMsg"));
+      if (needsReceipt) {
+        const receiptHash = await sha256Hex(receiptDataUrl);
+        const recRes = await apiFetch("/api/payments/receipt", {
+          method: "POST",
+          body: JSON.stringify({
+            purpose: "booking_fee",
+            bookingId: createdBookingIds[0]?.bookingId || null,
+            amountDzd: bookingFee,
+            txNumber,
+            receiptHash,
+            receiptImage: receiptDataUrl
+          })
+        });
+        if (!recRes.ok) {
+          showToast(recRes.status === 409 ? t("receiptDuplicateErr") : (recRes.data.error || "Receipt error"));
+          return;
+        }
+        modal.classList.remove("open");
+        showToast(t("receiptSubmittedOk"));
+      } else {
+        for (const item of createdBookingIds) {
+          await apiFetch("/api/payments/checkout", {
+            method: "POST",
+            body: JSON.stringify({
+              bookingId: item.bookingId,
+              method: paymentMethod,
+              idempotencyKey: `idem_${item.bookingId}_${item.sid}`
+            })
+          });
+        }
+        modal.classList.remove("open");
+        showToast(t("bookingSuccessMsg"));
+      }
+
       await syncFromServer();
       navigate("#/dashboard");
     });
@@ -1176,7 +1259,14 @@
                 <li>${t("teacherAnalyticsBullet")}</li>
                 <li>${t("studentSaveTeachersBullet")}</li>
               </ul>
-              <button type="button" class="btn btn-primary" id="upgrade-plan-btn">
+              ${activePlan === "free" ? `
+                <div class="surface-card" style="padding:12px; margin-bottom:14px;">
+                  <strong style="display:block; margin-bottom:8px; font-size:0.9rem;">🧾 ${t("receiptUploadTitle")}</strong>
+                  <input type="text" class="form-control" id="p-tx-number" placeholder="${t("receiptTxLabel")}" style="margin-bottom:8px;" />
+                  <input type="file" class="form-control" id="p-receipt-input" accept="image/*" />
+                </div>
+              ` : ""}
+              <button type="button" class="btn btn-primary" id="upgrade-plan-btn" ${activePlan === "paid" ? "disabled" : ""}>
                 ${activePlan === "paid" ? t("currentPlanBadge") : t("upgradeBtn")}
               </button>
             </div>
@@ -1196,9 +1286,44 @@
       </section>
     `;
 
-    document.getElementById("upgrade-plan-btn").addEventListener("click", () => {
-      state.plan = state.plan === "free" ? "paid" : "free";
-      saveState();
+    let planReceiptDataUrl = "";
+    const pReceiptInput = document.getElementById("p-receipt-input");
+    if (pReceiptInput) {
+      pReceiptInput.addEventListener("change", (e) => {
+        compressImageFile(e.target.files[0], (dataUrl) => {
+          planReceiptDataUrl = dataUrl;
+        });
+      });
+    }
+
+    document.getElementById("upgrade-plan-btn").addEventListener("click", async () => {
+      if (activePlan === "paid") return;
+      if (!state.currentUser) {
+        navigate("#/auth");
+        return;
+      }
+      const txNumber = (document.getElementById("p-tx-number")?.value || "").trim();
+      if (!txNumber || !planReceiptDataUrl) {
+        showToast(t("receiptMissingErr"));
+        return;
+      }
+      const receiptHash = await sha256Hex(planReceiptDataUrl);
+      const recRes = await apiFetch("/api/payments/receipt", {
+        method: "POST",
+        body: JSON.stringify({
+          purpose: "student_plan",
+          amountDzd: 500,
+          txNumber,
+          receiptHash,
+          receiptImage: planReceiptDataUrl
+        })
+      });
+      if (!recRes.ok) {
+        showToast(recRes.status === 409 ? t("receiptDuplicateErr") : (recRes.data.error || "Receipt error"));
+        return;
+      }
+      showToast(t("receiptSubmittedOk"));
+      await syncFromServer();
       renderPricing();
     });
   }
@@ -1276,11 +1401,19 @@
                       const tr = getTeacher(b.teacherId);
                       const slotTxt = getSlotLabel(tr, b.slotId);
                       const safeMeet = safeMeetHref(b.meetLink);
+                      const rec = (state.receipts || []).find((r) => r.booking_id === b.id);
+                      const recBadge = rec
+                        ? rec.status === "pending_review"
+                          ? ` • <span class="badge badge-gold">${escapeHtml(t("receiptPendingBadge"))}</span>`
+                          : rec.status === "rejected"
+                          ? ` • <span class="badge badge-danger">${escapeHtml(t("receiptRejectedBadge"))}</span>`
+                          : ""
+                        : "";
                       return `
               <div class="notebook-card" style="padding:18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
                 <div>
                   <strong>${escapeHtml(l(tr.name))}</strong> — <span class="badge badge-neutral">${escapeHtml(getSubject(b.subjectId)[state.lang])}</span>
-                  <div class="section-desc" style="font-size:0.9rem; margin-top:4px;">${escapeHtml(getStudentLabel(b))} • ${escapeHtml(slotTxt)} • <span class="badge badge-neutral">${escapeHtml(t("status_" + b.status))}</span></div>
+                  <div class="section-desc" style="font-size:0.9rem; margin-top:4px;">${escapeHtml(getStudentLabel(b))} • ${escapeHtml(slotTxt)} • <span class="badge badge-neutral">${escapeHtml(t("status_" + b.status))}</span>${recBadge}</div>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                   ${safeMeet && b.status === "paid" ? `<a href="${safeMeet}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t("joinMeeting")}</a>` : ""}
@@ -1412,7 +1545,12 @@
                 <strong>🧾 ${t("monthlyInvoiceTitle")}</strong>
                 <span class="badge badge-verified">${t("firstMonthFreeBadge")}</span>
               </div>
-              <p class="section-desc" style="margin:0; font-size:0.86rem;">${t("launchCommissionDesc")}</p>
+              <p class="section-desc" style="margin:0 0 10px; font-size:0.86rem;">${t("launchCommissionDesc")}</p>
+              <div style="display:grid; gap:8px;">
+                <input type="text" class="form-control" id="t-inv-tx" placeholder="${t("receiptTxLabel")}" />
+                <input type="file" class="form-control" id="t-inv-receipt-input" accept="image/*" />
+                <button type="button" class="btn btn-primary btn-sm" id="t-inv-submit-btn" style="width:fit-content;">${t("teacherInvoiceUploadBtn")}</button>
+              </div>
             </div>
             ${
               requests.length === 0
@@ -1529,6 +1667,36 @@
               })
               .join("")}
           </div>
+        </div>
+
+        <div class="surface-card" style="margin-bottom:24px;">
+          <h2 style="margin-top:0;">🧾 ${t("adminReceiptQueueTitle")}</h2>
+          ${
+            (state.receipts || []).length === 0
+              ? `<p class="section-desc">${t("adminReceiptEmpty")}</p>`
+              : (state.receipts || [])
+                  .map((r) => {
+                    const safeImg = typeof r.receipt_image === "string" && r.receipt_image.startsWith("data:image/") ? r.receipt_image : "";
+                    const badgeCls = r.status === "approved" ? "badge-verified" : r.status === "rejected" ? "badge-danger" : "badge-gold";
+                    const badgeTxt = r.status === "approved" ? t("receiptApprovedBadge") : r.status === "rejected" ? t("receiptRejectedBadge") : t("receiptPendingBadge");
+                    return `
+              <div class="notebook-card" style="padding:16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                <div>
+                  <strong>${escapeHtml(r.user_name || "User")}</strong> — <span class="badge badge-neutral">${escapeHtml(r.purpose)}</span> • <strong>${Number(r.amount_dzd || 0)} ${t("currency")}</strong>
+                  <div class="section-desc" style="margin-top:4px; font-size:0.86rem;">${t("receiptTxLabel")}: <code>${escapeHtml(r.tx_number)}</code> • <span class="badge ${badgeCls}">${escapeHtml(badgeTxt)}</span></div>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                  ${safeImg ? `<img src="${safeImg}" alt="Receipt" style="width:56px; height:56px; object-fit:cover; border-radius:6px; border:1px solid var(--border);" />` : ""}
+                  ${r.status === "pending_review" ? `
+                    <button type="button" class="btn btn-primary btn-sm" data-approve-receipt="${escapeHtml(r.id)}">${t("approveReceiptBtn")}</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-reject-receipt="${escapeHtml(r.id)}">${t("rejectReceiptBtn")}</button>
+                  ` : ""}
+                </div>
+              </div>
+            `;
+                  })
+                  .join("")
+          }
         </div>
 
         <div class="surface-card" style="margin-bottom:24px;">
@@ -1661,6 +1829,43 @@
     if (saveProfileBtn) {
       const myTeacherId = (state.currentUser && state.currentUser.teacherId) || "t1";
       const myTeacher = getTeacher(myTeacherId);
+      const tInvSubmit = document.getElementById("t-inv-submit-btn");
+      if (tInvSubmit) {
+        let tInvDataUrl = "";
+        const tInvInput = document.getElementById("t-inv-receipt-input");
+        if (tInvInput) {
+          tInvInput.addEventListener("change", (e) => {
+            compressImageFile(e.target.files[0], (dataUrl) => {
+              tInvDataUrl = dataUrl;
+            });
+          });
+        }
+        tInvSubmit.addEventListener("click", async () => {
+          const txNumber = (document.getElementById("t-inv-tx")?.value || "").trim();
+          if (!txNumber || !tInvDataUrl) {
+            showToast(t("receiptMissingErr"));
+            return;
+          }
+          const receiptHash = await sha256Hex(tInvDataUrl);
+          const recRes = await apiFetch("/api/payments/receipt", {
+            method: "POST",
+            body: JSON.stringify({
+              purpose: "teacher_invoice",
+              amountDzd: 1000,
+              txNumber,
+              receiptHash,
+              receiptImage: tInvDataUrl
+            })
+          });
+          if (!recRes.ok) {
+            showToast(recRes.status === 409 ? t("receiptDuplicateErr") : (recRes.data.error || "Receipt error"));
+            return;
+          }
+          showToast(t("receiptSubmittedOk"));
+          await syncFromServer();
+        });
+      }
+
       const tPhotoInput = document.getElementById("t-photo-input");
       if (tPhotoInput) {
         tPhotoInput.addEventListener("change", (e) => {
@@ -1979,6 +2184,36 @@
         if (res.ok) {
           await syncFromServer();
         }
+      });
+    });
+
+    app.querySelectorAll("[data-approve-receipt]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const res = await apiFetch("/api/admin/review-receipt", {
+          method: "POST",
+          body: JSON.stringify({ receiptId: btn.dataset.approveReceipt, action: "approved" })
+        });
+        if (!res.ok) {
+          showToast(res.data.error || "Review error");
+          return;
+        }
+        showToast(t("receiptApprovedBadge"));
+        await syncFromServer();
+      });
+    });
+
+    app.querySelectorAll("[data-reject-receipt]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const res = await apiFetch("/api/admin/review-receipt", {
+          method: "POST",
+          body: JSON.stringify({ receiptId: btn.dataset.rejectReceipt, action: "rejected" })
+        });
+        if (!res.ok) {
+          showToast(res.data.error || "Review error");
+          return;
+        }
+        showToast(t("receiptRejectedBadge"));
+        await syncFromServer();
       });
     });
   }

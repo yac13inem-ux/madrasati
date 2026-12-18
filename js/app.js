@@ -29,19 +29,7 @@
     bookings: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialBookings)),
     disputes: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialDisputes)),
     verificationAuditLog: [],
-    directAds: [
-      {
-        id: "ad1",
-        title: {
-          ar: "مكتبة النجاح — كتب ومراجع الباكالوريا الرسمية",
-          fr: "Librairie Ennadjah — Annales et manuels BAC",
-          en: "Ennadjah Bookstore — Official BAC Guides"
-        },
-        target: "search",
-        monthlyPriceDzd: 8000,
-        minorSafeReviewed: true
-      }
-    ],
+    banners: [], adminBanners: [],
     topSort: "rating",
     dashboardTab: "upcoming",
     filters: {
@@ -172,6 +160,7 @@
         state.reviews = [...live, ...state.reviews.filter((r) => !live.some((x) => x.id === r.id))];
       }
       state.receipts = Array.isArray(data.receipts) ? data.receipts : [];
+      state.banners=Array.isArray(data.banners)?data.banners:[]; state.adminBanners=Array.isArray(data.adminBanners)?data.adminBanners:[];
       state.messages = Array.isArray(data.messages) ? data.messages : [];
       state.commissionBalanceDzd = Number(data.commissionBalanceDzd || 0);
       if (data.verificationOverrides && typeof data.verificationOverrides === "object") {
@@ -954,26 +943,6 @@
             <div class="section-header" style="margin-bottom:18px;">
               <h1 class="section-title" style="margin:0;">${filtered.length} ${t("resultsCount")}</h1>
             </div>
-            ${
-              state.directAds.filter((ad) => ad.minorSafeReviewed).length > 0
-                ? `<div style="display:grid; gap:10px; margin-bottom:18px;">
-                    ${state.directAds
-                      .filter((ad) => ad.minorSafeReviewed)
-                      .map(
-                        (ad) => `
-                      <a href="#/pricing" class="surface-card" style="padding:14px 18px; border-color:var(--accent-gold-border); background:var(--accent-gold-bg); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; text-decoration:none;">
-                        <div>
-                          <span class="badge badge-gold" style="border:1px solid var(--accent-gold-border);">${t("adBadgeLabel")}</span>
-                          <strong style="margin-inline-start:8px; color:var(--accent-gold-text);">${escapeHtml(l(ad.title))}</strong>
-                        </div>
-                        <span class="badge badge-neutral">${t("sponsoredBadgeLabel")} →</span>
-                      </a>
-                    `
-                      )
-                      .join("")}
-                  </div>`
-                : ""
-            }
             ${
               filtered.length === 0
                 ? `<div class="surface-card"><p>${t("noResults")}</p></div>`
@@ -1905,32 +1874,34 @@
           <h2 style="margin-top:0;">📢 ${t("adminAdsTitle")}</h2>
           <p class="section-desc" style="margin-bottom:14px;">${t("noAdsInPrivateNote")}</p>
           <form id="admin-add-ad-form" style="display:grid; gap:10px; margin-bottom:16px;">
-            <div class="grid-3" style="gap:10px;">
-              <input type="text" class="form-control" id="ad-title-input" placeholder="${t("adTitleLabel")}" required />
-              <select class="form-control" id="ad-target-input">
-                <option value="search">${t("navSearch")}</option>
-                <option value="subjects">${t("subjectsTitle")}</option>
-                <option value="levels">${t("levelsTitle")}</option>
-              </select>
-              <input type="number" class="form-control" id="ad-price-input" value="8000" min="1000" step="500" placeholder="${t("adPriceLabel")}" required />
+            <input type="hidden" id="ad-id-input" />
+            <div class="grid-2" style="gap:10px;">
+              <input class="form-control" id="ad-title-input" placeholder="${t("adTitleLabel")}" maxlength="120" required />
+              <input class="form-control" id="ad-body-input" placeholder="${t("adBodyLabel")}" maxlength="240" />
+              <input class="form-control" id="ad-link-input" type="url" pattern="https://.*" placeholder="${t("adLinkLabel")}" dir="ltr" />
+              <input class="form-control" id="ad-image-input" type="url" pattern="https://.*" placeholder="${t("adImageLabel")}" dir="ltr" />
+              <label>${t("adStartLabel")}<input class="form-control" id="ad-start-input" type="date" /></label>
+              <label>${t("adEndLabel")}<input class="form-control" id="ad-end-input" type="date" /></label>
+              <input class="form-control" id="ad-price-input" type="number" value="8000" min="0" step="500" placeholder="${t("adPriceLabel")}" />
             </div>
-            <label style="display:flex; align-items:center; gap:8px; font-size:0.9rem; cursor:pointer;">
-              <input type="checkbox" id="ad-minor-safe" required style="width:18px; height:18px;" />
-              <span>${t("adMinorSafeCheck")}</span>
-            </label>
+            <fieldset style="border:1px solid var(--border);border-radius:10px;"><legend>${t("adPagesLabel")}</legend>
+              ${[["all",t("adAllPages")],["home","Home"],["search",t("navSearch")],["exams",t("examsTitle")],["teacher","Teacher"],["pricing",t("navPricing")],["about",t("navAbout")]].map(([v,l])=>`<label style="margin-inline-end:12px;"><input type="checkbox" class="ad-page" value="${v}" ${v==="all"?"checked":""} /> ${l}</label>`).join("")}
+            </fieldset>
+            <label><input type="checkbox" id="ad-active-input" checked /> ${t("adActiveLabel")}</label>
+            <label><input type="checkbox" id="ad-minor-safe" required /> ${t("adMinorSafeCheck")}</label>
             <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;">${t("publishAdBtn")}</button>
           </form>
           <div style="display:grid; gap:8px;">
-            ${state.directAds.map((ad) => `
-              <div class="notebook-card" style="padding:12px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <div>
-                  <span class="badge badge-gold">${t("adBadgeLabel")}</span>
-                  <strong style="margin-inline-start:8px;">${escapeHtml(l(ad.title))}</strong>
-                  <span class="section-desc" style="margin-inline-start:8px;">(${ad.monthlyPriceDzd} ${t("currency")})</span>
-                </div>
-                <button type="button" class="btn btn-danger btn-sm" data-del-ad="${escapeHtml(ad.id)}">×</button>
-              </div>
-            `).join("")}
+            ${(state.adminBanners||[]).map((ad)=>`
+              <div class="notebook-card" style="padding:12px 16px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                <div><span class="badge ${ad.active?"badge-verified":"badge-neutral"}">${ad.active?t("adActiveLabel"):t("adOffBtn")}</span>
+                <strong style="margin-inline-start:8px;">${escapeHtml(ad.title)}</strong>
+                <span class="section-desc"> ${escapeHtml(ad.pages)} • ${Number(ad.price_dzd||0)} ${t("currency")} • ${String(ad.starts_at||"").slice(0,10)} → ${String(ad.ends_at||"").slice(0,10)}</span></div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn btn-soft btn-sm" data-edit-ad="${escapeHtml(ad.id)}">${t("adEditBtn")}</button>
+                  <button class="btn btn-soft btn-sm" data-toggle-ad="${escapeHtml(ad.id)}" data-active="${ad.active?0:1}">${ad.active?t("adOffBtn"):t("adOnBtn")}</button>
+                  <button class="btn btn-danger btn-sm" data-del-ad="${escapeHtml(ad.id)}">${t("adDeleteBtn")}</button>
+                </div></div>`).join("")}
           </div>
         </div>
 
@@ -2197,31 +2168,24 @@
 
     const adminAdForm = document.getElementById("admin-add-ad-form");
     if (adminAdForm) {
-      adminAdForm.addEventListener("submit", (e) => {
-        e.preventDefault();
-        const titleTxt = document.getElementById("ad-title-input").value.trim();
-        const target = document.getElementById("ad-target-input").value;
-        const price = Number(document.getElementById("ad-price-input").value) || 8000;
-        const safe = document.getElementById("ad-minor-safe").checked;
-        if (!titleTxt || !safe) return;
-        state.directAds.unshift({
-          id: "ad_" + Date.now(),
-          title: { ar: titleTxt, fr: titleTxt, en: titleTxt },
-          target,
-          monthlyPriceDzd: price,
-          minorSafeReviewed: true
-        });
-        saveState();
-        renderDashboard();
-        showToast(t("publishAdBtn"));
-      });
-      document.querySelectorAll("[data-del-ad]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          state.directAds = state.directAds.filter((a) => a.id !== btn.dataset.delAd);
-          saveState();
-          renderDashboard();
-        });
-      });
+      const post=async(body)=>{const r=await apiFetch("/api/bootstrap",{method:"POST",body:JSON.stringify(body)});if(r.ok){showToast(t("adSavedMsg"));await syncFromServer();}else showToast(r.data.error||"Error");};
+      adminAdForm.addEventListener("submit",async(e)=>{e.preventDefault();
+        await post({action:"banner_save",id:document.getElementById("ad-id-input").value||undefined,
+        title:document.getElementById("ad-title-input").value,body:document.getElementById("ad-body-input").value,
+        linkUrl:document.getElementById("ad-link-input").value,imageUrl:document.getElementById("ad-image-input").value,
+        startsAt:document.getElementById("ad-start-input").value,endsAt:document.getElementById("ad-end-input").value,
+        priceDzd:Number(document.getElementById("ad-price-input").value)||0,
+        pages:[...document.querySelectorAll(".ad-page:checked")].map(x=>x.value),
+        active:document.getElementById("ad-active-input").checked,minorSafe:document.getElementById("ad-minor-safe").checked});});
+      document.querySelectorAll("[data-del-ad]").forEach(b=>b.onclick=()=>post({action:"banner_delete",id:b.dataset.delAd}));
+      document.querySelectorAll("[data-toggle-ad]").forEach(b=>b.onclick=()=>post({action:"banner_toggle",id:b.dataset.toggleAd,active:b.dataset.active==="1"}));
+      document.querySelectorAll("[data-edit-ad]").forEach(b=>b.onclick=()=>{const ad=state.adminBanners.find(x=>x.id===b.dataset.editAd);if(!ad)return;
+        const set=(id,v)=>document.getElementById(id).value=v||"";
+        set("ad-id-input",ad.id);set("ad-title-input",ad.title);set("ad-body-input",ad.body);set("ad-link-input",ad.link_url);set("ad-image-input",ad.image_url);
+        set("ad-start-input",String(ad.starts_at||"").slice(0,10));set("ad-end-input",String(ad.ends_at||"").slice(0,10));set("ad-price-input",ad.price_dzd);
+        document.getElementById("ad-active-input").checked=!!ad.active;document.getElementById("ad-minor-safe").checked=!!ad.minor_safe;
+        document.querySelectorAll(".ad-page").forEach(x=>x.checked=String(ad.pages).split(",").includes(x.value));
+        adminAdForm.scrollIntoView({behavior:"smooth"});});
     }
 
     const changePwForm = document.getElementById("change-pw-form");
@@ -3051,6 +3015,17 @@
     `;
   }
 
+
+  function renderAdBanner(){
+    const slot=document.getElementById("ad-banner-slot"); if(!slot)return;
+    const {path}=getRoute(); const page=path==="/"||path===""?"home":path.slice(1);
+    let dismissed={}; try{dismissed=JSON.parse(localStorage.getItem("madrasati_ad_dismissed")||"{}")}catch(e){}
+    const ad=(state.banners||[]).find(a=>{const pg=String(a.pages||"all").split(",");return (pg.includes("all")||pg.includes(page))&&!(dismissed[a.id]>Date.now())});
+    if(!ad){slot.innerHTML="";return;}
+    const inner=`${ad.image_url?`<img src="${escapeHtml(ad.image_url)}" alt="" loading="lazy">`:""}<a ${ad.link_url?`href="${escapeHtml(ad.link_url)}" target="_blank" rel="noopener sponsored"`:""}><strong><em class="badge badge-gold">${t("adBadgeLabel")}</em> ${escapeHtml(ad.title)}</strong>${ad.body?`<span>${escapeHtml(ad.body)}</span>`:""}</a>`;
+    slot.innerHTML=`<div class="ad-banner" role="complementary" aria-label="${t("adBadgeLabel")}">${inner}<button type="button" class="ad-close" data-close-ad="${escapeHtml(ad.id)}" aria-label="${t("adCloseLabel")}">×</button></div>`;
+    slot.querySelector("[data-close-ad]").onclick=()=>{dismissed[ad.id]=Date.now()+86400000;try{localStorage.setItem("madrasati_ad_dismissed",JSON.stringify(dismissed))}catch(e){} renderAdBanner();};
+  }
   function render() {
     document.getElementById("main-nav").classList.remove("open");
     document.getElementById("booking-modal").classList.remove("open");
@@ -3068,6 +3043,7 @@
     else if (path === "/about") renderAbout();
     else if (path === "/" || path === "") renderHome();
     else renderNotFound();
+    renderAdBanner();
   }
 
   // Every route change starts at the top of the new page. Plain render()

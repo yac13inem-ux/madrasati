@@ -4,6 +4,7 @@
  * Never exposes documents via any public URL.
  */
 import crypto from "crypto";
+import { readSessionFromReq, verifyCsrf } from "../_auth.js";
 import { getSql, ensureBookingsTable } from "../_db.js";
 
 const ALLOWED_MIME = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"]);
@@ -14,8 +15,12 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
+  const session = readSessionFromReq(req);
+  if (!session?.user || session.user.role !== "teacher") return res.status(401).json({ error: "teacher_only" });
+  if (!verifyCsrf(req, session)) return res.status(403).json({ error: "invalid_csrf" });
   try {
-    const { teacherId, docType, mimeType, byteSize, dataBase64 } = req.body || {};
+    const { docType, mimeType, byteSize, dataBase64 } = req.body || {};
+    const teacherId = session.user.id; // never trust a client-supplied teacher id
     if (!teacherId || !["national_id", "diploma"].includes(docType)) {
       return res.status(400).json({ error: "Invalid teacherId or docType" });
     }
@@ -27,7 +32,8 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "file_too_large" });
     }
 
-    const sha256Hash = "SHA256:" + crypto.createHash("sha256").update(String(dataBase64 || `${teacherId}_${Date.now()}`)).digest("hex").slice(0, 16).toUpperCase();
+    if (!dataBase64 || String(dataBase64).length > 400000) return res.status(400).json({ error: "missing_document" });
+    const sha256Hash = "SHA256:" + crypto.createHash("sha256").update(String(dataBase64)).digest("hex").slice(0, 16).toUpperCase();
     const sql = getSql();
     if (sql) {
       await ensureBookingsTable(sql);

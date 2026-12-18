@@ -7,10 +7,37 @@
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "X-Frame-Options", "value": "DENY" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
       ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/cours",
+      "destination": "/api/bootstrap?seo=index"
+    },
+    {
+      "source": "/cours/:exam",
+      "destination": "/api/bootstrap?seo=exam&exam=:exam"
+    },
+    {
+      "source": "/cours/:exam/:subject",
+      "destination": "/api/bootstrap?seo=subject&exam=:exam&subject=:subject"
+    },
+    {
+      "source": "/cours/:exam/:subject/:wilaya",
+      "destination": "/api/bootstrap?seo=wilaya&exam=:exam&subject=:subject&wilaya=:wilaya"
     }
   ]
 }

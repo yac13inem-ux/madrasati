@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Sitemap: https://madrasati-dz.vercel.app/sitemap.xml

@@ -29,6 +29,7 @@ export default async function handler(req, res) {
         name: r.name,
         email: r.email,
         role: r.role === "teacher" ? "teacher" : "student",
+        teacherId: r.role === "teacher" ? r.id : "",
         whatsapp: r.whatsapp || "",
         photoUrl: "",
         plan: "free",

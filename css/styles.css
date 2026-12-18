@@ -1432,3 +1432,11 @@ html[dir="ltr"] .ruled-callout {
     scroll-behavior: auto !important;
   }
 }
+
+/* Slim paid banner: in-flow under header, never overlays content */
+.ad-banner{max-width:1160px;margin:10px auto 0;padding:8px 14px;display:flex;align-items:center;gap:12px;background:var(--accent-gold-bg);border:1px solid var(--accent-gold-border);border-radius:12px;font-size:.92rem}
+.ad-banner img{width:72px;height:40px;object-fit:cover;border-radius:8px;flex:none}
+.ad-banner a{flex:1;min-width:0}.ad-banner strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ad-banner span{color:var(--text-secondary);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ad-close{border:0;background:transparent;font-size:1.1rem;cursor:pointer;color:var(--text-secondary);padding:4px 8px}
+@media(max-width:640px){.ad-banner{margin-inline:10px}.ad-banner img{display:none}}

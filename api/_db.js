@@ -23,6 +23,19 @@ export async function ensureBookingsTable(sql) {
       created_at TIMESTAMP DEFAULT NOW()
     )
   `;
+  // Users must exist before the additive ALTERs below touch it; on a fresh
+  // database altering a missing table made every bootstrap call fail.
+  await sql`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'student',
+      whatsapp TEXT DEFAULT '',
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `;
   // Additive columns/tables for guardian consent, reviews, complaints,
   // commissions and dated slots. Existing deployments migrate in place.
   for (const stmt of [

@@ -125,6 +125,15 @@ export async function ensureBookingsTable(sql) {
     )
   `;
   await sql`
+    CREATE TABLE IF NOT EXISTS ad_banners (
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT DEFAULT '',
+      link_url TEXT DEFAULT '', image_url TEXT DEFAULT '',
+      pages TEXT NOT NULL DEFAULT 'all', price_dzd INTEGER NOT NULL DEFAULT 0,
+      starts_at DATE, ends_at DATE, active BOOLEAN NOT NULL DEFAULT TRUE,
+      minor_safe BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW()
+    )`;
+  await sql`
     CREATE TABLE IF NOT EXISTS payment_receipts (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,

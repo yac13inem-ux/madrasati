@@ -13,6 +13,24 @@ export default async function handler(req, res) {
     if (!sql) return res.status(503).json({ error: "db_not_configured" });
     await ensureBookingsTable(sql);
     const b = req.body || {};
+    if (String(b.action||"").startsWith("banner_")) { // admin banner CRUD, multiplexed (12-function limit)
+      if (!(session.user.role==="admin" && session.user.id==="u_admin")) return res.status(403).json({error:"admin_only"});
+      const PAGES=["all","home","search","exams","teacher","pricing","about"];
+      const https=u=>{try{return new URL(u).protocol==="https:"?String(u).slice(0,500):""}catch{return ""}};
+      if(b.action==="banner_delete"){await sql`DELETE FROM ad_banners WHERE id=${String(b.id||"")}`;return res.json({ok:true});}
+      if(b.action==="banner_toggle"){await sql`UPDATE ad_banners SET active=${Boolean(b.active)},updated_at=NOW() WHERE id=${String(b.id||"")}`;return res.json({ok:true});}
+      const title=String(b.title||"").trim().slice(0,120);
+      const pages=[...new Set((Array.isArray(b.pages)?b.pages:[]).filter(p=>PAGES.includes(p)))];
+      const date=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||"")?v:null;
+      const starts=date(b.startsAt),ends=date(b.endsAt);
+      if(!title||!pages.length||b.minorSafe!==true||(starts&&ends&&ends<starts))return res.status(400).json({error:"invalid_banner"});
+      const id=String(b.id||("ad_"+Date.now())).slice(0,40),link=https(b.linkUrl),img=https(b.imageUrl);
+      if((b.linkUrl&&!link)||(b.imageUrl&&!img))return res.status(400).json({error:"https_only"});
+      await sql`INSERT INTO ad_banners(id,title,body,link_url,image_url,pages,price_dzd,starts_at,ends_at,active,minor_safe)
+        VALUES(${id},${title},${String(b.body||"").slice(0,240)},${link},${img},${pages.join(",")},${Math.max(0,Math.min(1000000,Number(b.priceDzd)||0))},${starts},${ends},${b.active!==false},TRUE)
+        ON CONFLICT(id) DO UPDATE SET title=EXCLUDED.title,body=EXCLUDED.body,link_url=EXCLUDED.link_url,image_url=EXCLUDED.image_url,pages=EXCLUDED.pages,price_dzd=EXCLUDED.price_dzd,starts_at=EXCLUDED.starts_at,ends_at=EXCLUDED.ends_at,active=EXCLUDED.active,minor_safe=TRUE,updated_at=NOW()`;
+      return res.json({ok:true,id});
+    }
     if (session.user.role === "teacher" && (b.priceIndividual !== undefined || b.groupEnabled !== undefined)) {
       // Teacher sets own individual/group prices and class cap.
       const pi = Math.max(200, Math.min(10000, Number(b.priceIndividual) || 1200));
@@ -36,7 +54,7 @@ export default async function handler(req, res) {
       commissionBalanceDzd: 0,
       disputes: [],
       reviews: [],
-      receipts: [],
+      receipts: [], banners: [], adminBanners: [],
       verificationOverrides: {}
     });
   }
@@ -93,6 +111,8 @@ export default async function handler(req, res) {
       receipts = await sql`SELECT id, purpose, amount_dzd, tx_number, status, created_at FROM payment_receipts WHERE user_id = ${session.user.id} ORDER BY created_at DESC LIMIT 20`;
     }
 
+    const banners=await sql`SELECT id,title,body,link_url,image_url,pages,starts_at,ends_at FROM ad_banners WHERE active AND minor_safe AND (starts_at IS NULL OR starts_at<=CURRENT_DATE) AND (ends_at IS NULL OR ends_at>=CURRENT_DATE) ORDER BY created_at DESC LIMIT 20`;
+    const adminBanners=isAdmin?await sql`SELECT * FROM ad_banners ORDER BY created_at DESC LIMIT 100`:[];
     let ownerStats = null;
     if (isAdmin) {
       const [counts] = await sql`
@@ -126,7 +146,7 @@ export default async function handler(req, res) {
       commissionBalanceDzd,
       disputes,
       reviews,
-      receipts,
+      receipts, banners, adminBanners,
       verificationOverrides,
       ownerStats
     });

@@ -41,6 +41,7 @@ export default async function handler(req, res) {
   }
 
   const otpToken = signToken({ email, otp, exp: Date.now() + 300_000 });
+  if (!otpToken) return res.status(503).json({ error: "auth_not_configured" });
   res.setHeader(
     "Set-Cookie",
     `madrasati_otp=${otpToken}; HttpOnly; SameSite=Strict; Secure; Path=/; Max-Age=300`

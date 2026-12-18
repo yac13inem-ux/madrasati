@@ -2,7 +2,7 @@
  * Vercel Serverless Function: Admin 24h Receipt Review (Approve / Reject)
  * Only Admin can approve or reject BaridiMob / CCP receipts.
  */
-import { readSessionFromReq, verifyCsrf } from "../_auth.js";
+import { requireAdmin } from "../_auth.js";
 import { getSql, ensureBookingsTable } from "../_db.js";
 
 export default async function handler(req, res) {
@@ -10,15 +10,15 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const session = readSessionFromReq(req);
-  if (!session || session.user?.role !== "admin") {
-    return res.status(403).json({ error: "admin_only" });
-  }
-  if (!verifyCsrf(req, session)) {
-    return res.status(403).json({ error: "invalid_csrf" });
-  }
+  const session = requireAdmin(req, res);
+  if (!session) return;
 
-  const { receiptId = "", action = "approved", note = "" } = req.body || {};
+  const { receiptId = "", action = "approved", note = "", bookingId = "" } = req.body || {};
+  if (action === "resolve_complaint") {
+    const sql0 = getSql();
+    if (sql0) { await ensureBookingsTable(sql0); await sql0`UPDATE bookings SET complaint_status='resolved' WHERE id=${String(bookingId).slice(0,40)}`; }
+    return res.status(200).json({ ok: true, bookingId, status: "resolved" });
+  }
   const cleanId = String(receiptId).trim();
   if (!cleanId || !["approved", "rejected"].includes(action)) {
     return res.status(400).json({ error: "invalid_input" });
@@ -27,7 +27,7 @@ export default async function handler(req, res) {
   const sql = getSql();
   if (sql) {
     await ensureBookingsTable(sql);
-    const rows = await sql`SELECT * FROM payment_receipts WHERE id = ${cleanId} LIMIT 1`;
+    const rows = await sql`SELECT id, user_id, purpose, booking_id, status FROM payment_receipts WHERE id = ${cleanId} LIMIT 1`;
     if (rows.length === 0) {
       return res.status(404).json({ error: "not_found" });
     }

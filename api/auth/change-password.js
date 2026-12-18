@@ -2,8 +2,7 @@
  * Vercel Serverless Function: Change Password
  * Enforces authenticated session, CSRF token, and current password verification.
  */
-import crypto from "crypto";
-import { hashPasswordScrypt, readSessionFromReq, verifyCsrf, verifyPasswordScrypt } from "../_auth.js";
+import { hashPasswordScrypt, readSessionFromReq, verifyAdminCredentials, verifyCsrf, verifyPasswordScrypt } from "../_auth.js";
 import { getSql, ensureBookingsTable } from "../_db.js";
 
 export default async function handler(req, res) {
@@ -20,11 +19,10 @@ export default async function handler(req, res) {
   }
 
   const { oldPassword = "", newPassword = "" } = req.body || {};
-  if (String(newPassword).length < 6) {
+  if (String(newPassword).length < 10) {
     return res.status(400).json({ error: "invalid_password" });
   }
 
-  const adminPassword = process.env.ADMIN_PASSWORD || "Admin@2026!";
   let currentValid = false;
 
   const sql = getSql();
@@ -37,9 +35,9 @@ export default async function handler(req, res) {
   }
 
   if (!currentValid && session.user.role === "admin") {
-    const a = Buffer.from(String(oldPassword));
-    const b = Buffer.from(String(adminPassword));
-    currentValid = a.length === b.length && crypto.timingSafeEqual(a, b);
+    currentValid = verifyAdminCredentials(session.user.email, oldPassword);
+    // Env-admin password rotation is done in server env, never via DB/UI.
+    if (currentValid) return res.status(400).json({ error: "admin_password_managed_in_env" });
   }
 
   if (!currentValid) {

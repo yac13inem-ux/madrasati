@@ -309,12 +309,42 @@ html[dir="ltr"] .ruled-callout {
 }
 
 .brand-logo {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 10px;
   font-weight: 700;
   font-size: 1.35rem;
   color: var(--blue-primary);
+  perspective: 420px;
+}
+
+/* Moving light sweep across the header logo only. */
+.brand-logo::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-start: 1px;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 28%, rgba(255, 255, 255, 0.72) 48%, rgba(255, 214, 110, 0.34) 56%, transparent 72%);
+  background-size: 240% 100%;
+  background-position: 130% 0;
+  mix-blend-mode: screen;
+  animation: logo-shine 4.8s ease-in-out infinite;
+}
+
+@keyframes logo-shine {
+  0%, 58% { background-position: 130% 0; opacity: 0; }
+  68% { opacity: 1; }
+  86%, 100% { background-position: -90% 0; opacity: 0; }
+}
+
+@keyframes logo-float-3d {
+  0%, 100% { transform: rotateX(7deg) rotateY(-9deg) translateY(0); }
+  50% { transform: rotateX(-4deg) rotateY(8deg) translateY(-2px); }
 }
 
 .brand-icon {
@@ -336,9 +366,25 @@ html[dir="ltr"] .ruled-callout {
   border-radius: 13px;
   display: block;
   padding: 3px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(228, 236, 244, 0.7));
-  border: 1px solid rgba(232, 206, 150, 0.65);
-  box-shadow: 0 6px 16px rgba(15, 45, 74, 0.12), inset 0 1px 1px #FFFFFF;
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.98), rgba(218, 231, 244, 0.82) 52%, rgba(184, 205, 226, 0.9));
+  border: 1px solid rgba(212, 175, 55, 0.72);
+  box-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.95) inset,
+    0 -7px 12px rgba(15, 45, 74, 0.16) inset,
+    0 5px 0 rgba(11, 38, 64, 0.2),
+    0 12px 22px rgba(15, 45, 74, 0.28),
+    0 3px 8px rgba(212, 175, 55, 0.28);
+  filter: saturate(1.08) contrast(1.04) drop-shadow(0 4px 5px rgba(15, 45, 74, 0.22));
+  transform-style: preserve-3d;
+  animation: logo-float-3d 5.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.brand-logo:hover .brand-logo-img,
+.brand-logo:focus-visible .brand-logo-img {
+  animation-play-state: paused;
+  transform: rotateX(3deg) rotateY(-5deg) translateY(-2px) scale(1.04);
 }
 
 .user-avatar-img {
@@ -1338,6 +1384,8 @@ html[dir="ltr"] .ruled-callout {
 
 /* Respect users who prefer reduced motion: stop decorative animation */
 @media (prefers-reduced-motion: reduce) {
+  .brand-logo::after { display: none; }
+  .brand-logo-img { animation: none; transform: none; }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

@@ -150,21 +150,29 @@
           slotId: b.slot_id,
           status: b.status,
           sessionType: b.session_type,
+          slotDate: b.slot_date,
+          commissionDzd: b.commission_dzd,
+          reviewRating: b.review_rating,
+          complaintStatus: b.complaint_status,
           priceDzd: b.price_dzd,
           bookingFeeDzd: b.booking_fee_dzd,
           meetLink: b.meet_link,
           teacherWhatsapp: b.teacherWhatsapp || ""
         }));
       }
-      if (Array.isArray(data.disputes) && data.user && data.user.role === "admin") {
-        state.disputes = data.disputes;
+      if (data.user && data.user.role === "admin") {
+        state.disputes = Array.isArray(data.disputes) ? data.disputes : [];
         state.ownerStats = data.ownerStats || null;
       }
+      if (Array.isArray(data.reviews) && data.reviews.length) {
+        const live = data.reviews.map((r) => ({ id: r.id, teacherId: r.teacher_id, authorName: r.student_label, authorType: "student", rating: r.review_rating, comment: r.review_comment }));
+        state.reviews = [...live, ...state.reviews.filter((r) => !live.some((x) => x.id === r.id))];
+      }
       state.receipts = Array.isArray(data.receipts) ? data.receipts : [];
-      if (Array.isArray(data.verificationOverrides)) {
-        data.verificationOverrides.forEach((ov) => {
-          const tr = state.teachers.find((x) => x.id === ov.teacher_id);
-          if (tr) tr.verified = ov.action === "approved" ? "verified" : ov.action === "rejected" ? "rejected" : "unverified";
+      if (data.verificationOverrides && typeof data.verificationOverrides === "object") {
+        Object.entries(data.verificationOverrides).forEach(([tid, status]) => {
+          const tr = state.teachers.find((x) => x.id === tid);
+          if (tr) tr.verified = status;
         });
       }
       render();
@@ -216,6 +224,10 @@
     if (digits.startsWith("0")) digits = "213" + digits.slice(1);
     else if (!digits.startsWith("213")) digits = "213" + digits;
     return `https://wa.me/${digits}`;
+  }
+  function waReminderLink(phone) {
+    const base = formatWaLink(phone);
+    return base ? `${base}?text=${encodeURIComponent(t("whatsappBookingText"))}` : "";
   }
 
   const ID_CARD_SVG = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6.5 16a3 3 0 0 1 5 0"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/></svg>`;
@@ -427,6 +439,7 @@
     const links = [
       { href: "#/", key: "navHome", match: "/" },
       { href: "#/search", key: "navSearch", match: "/search" },
+      { href: "#/exams", key: "navExams", match: "/exams" },
       { href: "#/pricing", key: "navPricing", match: "/pricing" },
       { href: "#/dashboard", key: "navDashboard", match: "/dashboard" },
       { href: "#/about", key: "navAbout", match: "/about" }
@@ -726,6 +739,10 @@
         </div>
       </section>
 
+      <section class="section"><div class="container"><div class="grid-2">
+        <div class="surface-card"><h2 class="section-title">${t("examsTitle")}</h2><p class="section-desc">${t("examsDesc")}</p><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="#/exams?exam=bac">${t("examBac")}</a><a class="btn btn-soft btn-sm" href="#/exams?exam=bem">${t("examBem")}</a></div></div>
+        <div class="surface-card"><h2 class="section-title">${t("guardianTitle")}</h2><p class="section-desc">${t("guardianDesc")}</p></div>
+      </div></div></section>
       <!-- Reviews -->
       <section class="section">
         <div class="container">
@@ -816,7 +833,28 @@
   /* ========================================================================
      PAGE: SEARCH
      ======================================================================== */
+  function renderExams() {
+    const { params } = getRoute();
+    const exam = params.get("exam") === "bem" ? "middle" : "bac";
+    const app = document.getElementById("app");
+    app.innerHTML = `<section class="section"><div class="container">
+      <div class="section-header"><h1 class="section-title">${t("examsTitle")}</h1><p class="section-desc">${t("examsDesc")}</p></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px"><a class="btn ${exam === "bac" ? "btn-primary" : "btn-soft"} btn-sm" href="#/exams?exam=bac">${t("examBac")}</a><a class="btn ${exam === "middle" ? "btn-primary" : "btn-soft"} btn-sm" href="#/exams?exam=bem">${t("examBem")}</a></div>
+      <div class="surface-card" style="margin-bottom:18px"><label class="form-label" for="exam-wilaya">${t("filterWilaya")}</label>
+      <select class="form-control" id="exam-wilaya"><option value="">${t("allOption")}</option>${window.MADRASATI_DATA.wilayas.map((w) => `<option value="${w.code}">${w.code} — ${escapeHtml(w[state.lang] || w.ar)}</option>`).join("")}</select></div>
+      <div class="subjects-grid">${window.MADRASATI_DATA.subjects.map((sub) => `<a class="surface-card exam-subject-link" data-subject="${sub.id}" href="#/search?level=${exam}&subject=${sub.id}" style="text-decoration:none"><strong>${escapeHtml(sub.symbol)} ${escapeHtml(sub[state.lang])}</strong><div class="section-desc">${t("browseTeachers")} — ${exam === "bac" ? "BAC" : "BEM"}</div></a>`).join("")}</div>
+    </div></section>`;
+    document.getElementById("exam-wilaya").addEventListener("change", (e) => {
+      const wilaya = e.target.value;
+      app.querySelectorAll(".exam-subject-link").forEach((a) => { a.href = `#/search?level=${exam}&subject=${a.dataset.subject}${wilaya ? `&wilaya=${wilaya}` : ""}`; });
+    });
+  }
+
   function renderSearch() {
+    const { params } = getRoute();
+    if (params.get("subject")) state.filters.subject = params.get("subject");
+    if (params.get("level")) state.filters.level = params.get("level");
+    if (params.get("wilaya")) state.filters.wilaya = params.get("wilaya");
     const f = state.filters;
     const filtered = state.teachers.filter((teacher) => {
       if (f.subject && !teacher.subjects.includes(f.subject)) return false;
@@ -1152,6 +1190,16 @@
         </select>
       </div>
 
+      <div class="form-group"><label class="form-label" for="b-date">${t("bookingDateLabel")} — ${t("calendarTitle")}</label>
+      <input type="date" class="form-control" id="b-date" min="${new Date().toISOString().slice(0,10)}" value="${new Date(Date.now()+86400000).toISOString().slice(0,10)}" required /></div>
+      <div class="surface-card" style="padding:12px;margin-bottom:14px"><strong>${t("guardianTitle")}</strong><p class="section-desc">${t("guardianDesc")}</p>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="b-is-minor" /> ${t("isMinorLabel")}</label>
+      <div id="b-guardian-fields" style="display:none;gap:8px;margin-top:10px">
+        <input class="form-control" id="b-guardian-name" placeholder="${t("guardianNameLabel")}" />
+        <input class="form-control" id="b-guardian-wa" dir="ltr" placeholder="${t("guardianWhatsappLabel")}" />
+        <label style="display:flex;gap:8px"><input type="checkbox" id="b-guardian-consent" /> ${t("guardianConsentLabel")}</label>
+      </div></div>
+      <p class="section-desc">${t("trialOnceNote")}</p>
       <div class="form-group">
         <label class="form-label" for="b-session-type">${t("sessionTypeLabel")}</label>
         <select class="form-control" id="b-session-type">
@@ -1216,6 +1264,9 @@
         e.target.value === "trial" ? `0 ${cur}` : `${totalTeacherFee} ${cur}`;
     });
 
+    document.getElementById("b-is-minor").addEventListener("change", (e) => {
+      document.getElementById("b-guardian-fields").style.display = e.target.checked ? "grid" : "none";
+    });
     document.getElementById("close-modal-btn").addEventListener("click", () => {
       modal.classList.remove("open");
     });
@@ -1243,11 +1294,16 @@
             studentLabel,
             sessionType,
             paymentMethod,
+            slotDate: document.getElementById("b-date").value,
+            isMinor: document.getElementById("b-is-minor").checked,
+            guardianName: document.getElementById("b-guardian-name").value.trim(),
+            guardianWhatsapp: document.getElementById("b-guardian-wa").value.trim(),
+            guardianConsent: document.getElementById("b-guardian-consent").checked,
             priceDzd: teacher.priceDzd
           })
         });
         if (!res.ok) {
-          showToast(res.data.error || "Booking error");
+          showToast(res.data.error === "slot_taken" ? t("slotTakenMsg") : res.data.error === "guardian_consent_required" ? t("guardianRequiredMsg") : res.data.error === "trial_already_used" ? t("trialOnceNote") : (res.data.error || "Booking error"));
           return;
         }
         createdBookingIds.push({ bookingId: res.data.bookingId, sid });
@@ -1509,8 +1565,10 @@
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                   ${safeMeet && b.status === "paid" ? `<a href="${safeMeet}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t("joinMeeting")}</a>` : ""}
                   ${b.status === "paid" && tr.whatsapp ? `<a href="${formatWaLink(tr.whatsapp)}" target="_blank" rel="noopener" class="btn whatsapp-btn btn-sm">${t("whatsappContactBtn")}</a>` : ""}
-                  ${b.status === "completed" ? `<button class="btn btn-soft btn-sm" data-rate="${escapeHtml(b.id)}">${t("rateSession")}</button>` : ""}
-                  ${b.status !== "dispute" && b.status !== "cancelled" ? `<button class="btn btn-danger btn-sm" data-dispute="${escapeHtml(b.id)}">${t("reportIssue")}</button>` : ""}
+                  ${tr.whatsapp && b.status !== "cancelled" ? `<a href="${waReminderLink(tr.whatsapp)}" target="_blank" rel="noopener" class="btn whatsapp-btn btn-sm">${t("whatsappReminderBtn")}</a>` : ""}
+                  ${b.status !== "completed" && b.status !== "cancelled" ? `<button class="btn btn-secondary btn-sm" data-cancel-booking="${escapeHtml(b.id)}">${t("cancelBookingBtn")}</button>` : ""}
+                  ${b.status === "completed" && !b.reviewRating ? `<span style="display:flex;gap:6px;flex-wrap:wrap"><select class="form-control" id="rate-${escapeHtml(b.id)}" style="width:auto"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select><input class="form-control" id="review-${escapeHtml(b.id)}" placeholder="${t("reviewCommentLabel")}" style="width:180px" /><button class="btn btn-soft btn-sm" data-rate="${escapeHtml(b.id)}">${t("reviewSubmitBtn")}</button></span>` : ""}
+                  ${b.complaintStatus !== "open" && b.status !== "cancelled" ? `<span style="display:flex;gap:6px;flex-wrap:wrap"><input class="form-control" id="complaint-${escapeHtml(b.id)}" placeholder="${t("complaintReasonLabel")}" style="width:180px" /><button class="btn btn-danger btn-sm" data-dispute="${escapeHtml(b.id)}">${t("complaintSubmitBtn")}</button></span>` : ""}
                 </div>
               </div>
             `;
@@ -1569,6 +1627,8 @@
               </div>
               ${myTeacher.idHash ? `<div style="font-size:0.82rem; color:var(--green-accent); margin-top:6px;">${t("idAutoVerifiedBadge")} (${escapeHtml(myTeacher.idHash)})</div>` : ""}
             </div>
+            <div class="surface-card" style="padding:12px;margin-bottom:14px"><strong>${t("teacherDocsTitle")}</strong><p class="section-desc">${t("verificationPendingNote")}</p>
+            <label class="form-label">${t("diplomaUploadLabel")}</label>${fileInputHtml("t-diploma-input")}</div>
             <div class="form-group">
               <label class="form-label" for="t-edit-wa">${t("whatsappLabel")}</label>
               <input type="tel" dir="ltr" class="form-control" id="t-edit-wa" value="${escapeHtml(myTeacher.whatsapp || "")}" placeholder="0550123456" />
@@ -1659,6 +1719,7 @@
                   </div>
                   <div style="display:flex; gap:8px;">
                     <button class="btn btn-primary btn-sm" data-accept="${b.id}">${t("acceptBtn")}</button>
+                    <button class="btn btn-soft btn-sm" data-complete="${b.id}">${t("completeSessionBtn")}</button>
                     <button class="btn btn-danger btn-sm" data-reject="${b.id}">${t("rejectBtn")}</button>
                   </div>
                 </div>
@@ -1745,7 +1806,10 @@
           </div>
 
           <div class="surface-card">
+            <h2 style="margin-top:0;">${t("adminCommissionsTitle")}: ${stats.commissionsDueDzd || 0} ${t("currency")}</h2>
+            <p class="section-desc">${t("adminComplaintsTitle")}: ${stats.openComplaints || 0}</p>
             <h2 style="margin-top:0;">${t("adminDisputesTitle")}</h2>
+            ${state.disputes.length === 0 ? `<p class="section-desc">${t("noComplaints")}</p>` : ""}
             ${state.disputes
               .map((d) => {
                 const tr = getTeacher(d.teacherId || d.teacher_id);
@@ -1753,8 +1817,8 @@
               <div class="notebook-card" style="padding:16px; margin-bottom:10px;">
                 <strong>${escapeHtml(d.bookingId || d.booking_id)}</strong> — ${escapeHtml(l(d.studentName || d.student_name))} / ${escapeHtml(l(tr.name))}
                 <p class="section-desc" style="margin:6px 0;">${escapeHtml(l(d.reason))}</p>
-                <span class="badge ${d.status === "frozen" ? "badge-danger" : "badge-verified"}">${t("status_" + d.status)}</span>
-                ${d.status === "frozen" ? `<button class="btn btn-soft btn-sm" data-resolve="${d.id}" style="margin-inline-start:8px;">${t("resolveDispute")}</button>` : ""}
+                <span class="badge ${d.status === "open" || d.status === "frozen" ? "badge-danger" : "badge-verified"}">${d.status === "open" ? t("adminComplaintsTitle") : t("status_" + d.status)}</span>
+                ${d.status === "frozen" ? `<button class="btn btn-soft btn-sm" data-resolve="${escapeHtml(d.booking_id || d.id)}" style="margin-inline-start:8px;">${t("resolveDispute")}</button>` : ""}
               </div>
             `;
               })
@@ -1891,9 +1955,10 @@
 
     app.querySelectorAll("[data-role]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.role = btn.dataset.role;
-        if (state.currentUser) {
-          state.currentUser.role = btn.dataset.role;
+        const nextRole = btn.dataset.role === "teacher" ? "teacher" : "student";
+        state.role = nextRole;
+        if (state.currentUser && state.currentUser.role !== "admin") {
+          state.currentUser.role = nextRole;
         }
         saveState();
         renderDashboard();
@@ -1905,14 +1970,14 @@
       sPhotoInput.addEventListener("change", (e) => {
         compressImageFile(e.target.files[0], async (dataUrl) => {
           const wa = document.getElementById("s-wa-input").value.trim();
-          await apiFetch("/api/profile", { method: "POST", body: JSON.stringify({ whatsapp: wa, photoUrl: dataUrl }) });
+          await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: wa, photoUrl: dataUrl }) });
           await syncFromServer();
           showToast(t("profileSavedMsg"));
         });
       });
       document.getElementById("s-save-profile-btn").addEventListener("click", async () => {
         const wa = document.getElementById("s-wa-input").value.trim();
-        await apiFetch("/api/profile", { method: "POST", body: JSON.stringify({ whatsapp: wa }) });
+        await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: wa }) });
         await syncFromServer();
         showToast(t("profileSavedMsg"));
       });
@@ -1990,6 +2055,16 @@
           });
         });
       }
+      const diplomaInput = document.getElementById("t-diploma-input");
+      if (diplomaInput) diplomaInput.addEventListener("change", () => {
+        const file = diplomaInput.files[0]; if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          const res = await apiFetch("/api/teacher/documents", { method: "POST", body: JSON.stringify({ docType: "diploma", mimeType: file.type, byteSize: file.size, dataBase64: String(reader.result).split(",")[1] || "" }) });
+          showToast(res.ok ? t("docUploadedMsg") : (res.data.error || t("diplomaUploadLabel")));
+        };
+        reader.readAsDataURL(file);
+      });
       document.querySelectorAll(".t-24h-chip").forEach((chip) => {
         chip.addEventListener("click", () => {
           const hr = chip.dataset.hour;
@@ -2151,43 +2226,39 @@
 
     app.querySelectorAll("[data-dispute]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const res = await apiFetch("/api/disputes", { method: "POST", body: JSON.stringify({ bookingId: btn.dataset.dispute }) });
-        if (res.ok) {
-          showToast(t("status_dispute"));
-          await syncFromServer();
-        }
+        const reason = document.getElementById(`complaint-${btn.dataset.dispute}`)?.value.trim();
+        if (!reason) { showToast(t("complaintReasonLabel")); return; }
+        const res = await apiFetch("/api/bookings", { method: "POST", body: JSON.stringify({ action: "complaint", bookingId: btn.dataset.dispute, reason }) });
+        showToast(res.ok ? t("complaintDoneMsg") : (res.data.error || t("reportIssue")));
+        if (res.ok) await syncFromServer();
       });
     });
+    app.querySelectorAll("[data-cancel-booking]").forEach((btn) => btn.addEventListener("click", async () => {
+      const res = await apiFetch("/api/bookings", { method: "POST", body: JSON.stringify({ action: "cancel", bookingId: btn.dataset.cancelBooking }) });
+      if (res.ok) await syncFromServer();
+    }));
+    app.querySelectorAll("[data-complete]").forEach((btn) => btn.addEventListener("click", async () => {
+      const res = await apiFetch("/api/bookings", { method: "POST", body: JSON.stringify({ action: "complete", bookingId: btn.dataset.complete }) });
+      if (res.ok) await syncFromServer(); else showToast(res.data.error || t("completeSessionBtn"));
+    }));
 
     app.querySelectorAll("[data-rate]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        showToast("★ 5/5");
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.rate;
+        const res = await apiFetch("/api/bookings", { method: "POST", body: JSON.stringify({ action: "review", bookingId: id, rating: Number(document.getElementById(`rate-${id}`)?.value || 5), comment: document.getElementById(`review-${id}`)?.value || "" }) });
+        showToast(res.ok ? t("reviewDoneMsg") : (res.data.error || t("rateSession")));
+        if (res.ok) await syncFromServer();
       });
     });
 
-    app.querySelectorAll("[data-accept]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const b = state.bookings.find((x) => x.id === btn.dataset.accept);
-        if (b) {
-          b.status = "paid";
-          b.meetLink = `https://meet.jit.si/madrasati-${b.id}`;
-          saveState();
-          showToast(t("status_paid"));
-          renderDashboard();
-        }
-      });
-    });
-
-    app.querySelectorAll("[data-reject]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const b = state.bookings.find((x) => x.id === btn.dataset.reject);
-        if (b) {
-          b.status = "cancelled";
-          saveState();
-          renderDashboard();
-        }
-      });
-    });
+    app.querySelectorAll("[data-accept]").forEach((btn) => btn.addEventListener("click", async () => {
+      const res = await apiFetch("/api/bookings", { method: "POST", body: JSON.stringify({ action: "accept", bookingId: btn.dataset.accept }) });
+      if (res.ok) await syncFromServer(); else showToast(res.data.error || t("acceptBtn"));
+    }));
+    app.querySelectorAll("[data-reject]").forEach((btn) => btn.addEventListener("click", async () => {
+      const res = await apiFetch("/api/bookings", { method: "POST", body: JSON.stringify({ action: "reject", bookingId: btn.dataset.reject }) });
+      if (res.ok) await syncFromServer();
+    }));
 
     app.querySelectorAll("[data-verify]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -2274,7 +2345,7 @@
 
     app.querySelectorAll("[data-resolve]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const res = await apiFetch("/api/admin/resolve-dispute", { method: "POST", body: JSON.stringify({ disputeId: btn.dataset.resolve }) });
+        const res = await apiFetch("/api/admin/review-receipt", { method: "POST", body: JSON.stringify({ action: "resolve_complaint", bookingId: btn.dataset.resolve }) });
         if (res.ok) {
           await syncFromServer();
         }
@@ -2435,6 +2506,17 @@
                 }
 
                 ${
+                  isReg && selectedRole === "student"
+                    ? `<div class="surface-card" style="padding:12px;margin-bottom:14px"><strong>${t("guardianTitle")}</strong><p class="section-desc">${t("guardianDesc")}</p>
+                      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="a-is-minor" /> ${t("isMinorLabel")}</label>
+                      <div id="a-guardian-fields" style="display:none;gap:8px;margin-top:10px">
+                        <input class="form-control" id="a-guardian-name" placeholder="${t("guardianNameLabel")}" />
+                        <input class="form-control" id="a-guardian-wa" dir="ltr" placeholder="${t("guardianWhatsappLabel")}" />
+                        <label style="display:flex;gap:8px"><input type="checkbox" id="a-guardian-consent" /> ${t("guardianConsentLabel")}</label>
+                      </div></div>`
+                    : ""
+                }
+                ${
                   isReg && selectedRole === "teacher"
                     ? `<div id="teacher-extra-fields">
                         <div class="grid-2" style="gap:12px;">
@@ -2536,8 +2618,9 @@
           showToast(t("gmailOnlyMsg"));
           return;
         }
-        const isOwnerAdmin = payload.email.toLowerCase() === "yac13inem@gmail.com";
-        const effectiveRole = isOwnerAdmin ? "admin" : selectedRole;
+        // Admin is granted only by the server after env-credential login;
+        // a client-decoded Google profile must never elevate privileges.
+        const effectiveRole = selectedRole === "teacher" ? "teacher" : "student";
         state.currentUser = {
           id: "g_" + payload.sub,
           name: payload.name || payload.email.split("@")[0],
@@ -2545,9 +2628,9 @@
           role: effectiveRole,
           whatsapp: "",
           photoUrl: payload.picture || "",
-          plan: isOwnerAdmin ? "paid" : "free",
+          plan: "free",
           monthlyBookingsUsed: 0,
-          monthlyBookingLimit: isOwnerAdmin ? 999 : 2
+          monthlyBookingLimit: 2
         };
         state.role = effectiveRole;
         saveState();
@@ -2597,6 +2680,8 @@
       });
     }
 
+    const minorChk = document.getElementById("a-is-minor");
+    if (minorChk) minorChk.addEventListener("change", () => { document.getElementById("a-guardian-fields").style.display = minorChk.checked ? "grid" : "none"; });
     const aPhotoInput = document.getElementById("a-photo-input");
     if (aPhotoInput) {
       aPhotoInput.addEventListener("change", (e) => {
@@ -2692,6 +2777,10 @@
             otp: otpVal,
             role: selectedRole,
             whatsapp,
+            isMinor: document.getElementById("a-is-minor")?.checked || false,
+            guardianName: document.getElementById("a-guardian-name")?.value.trim() || "",
+            guardianWhatsapp: document.getElementById("a-guardian-wa")?.value.trim() || "",
+            guardianConsent: document.getElementById("a-guardian-consent")?.checked || false,
             photoUrl,
             idHash,
             wilaya: document.getElementById("a-wilaya")?.value.trim() || "الجزائر العاصمة",
@@ -2904,6 +2993,7 @@
     applyLanguage();
     const { path, params } = getRoute();
     if (path === "/search") renderSearch();
+    else if (path === "/exams") renderExams();
     else if (path === "/teacher") renderTeacherProfile(params.get("id"));
     else if (path === "/pricing") renderPricing();
     else if (path === "/dashboard") renderDashboard();

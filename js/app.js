@@ -848,13 +848,15 @@
   function renderExams() {
     const { params } = getRoute();
     const exam = params.get("exam") === "bem" ? "middle" : "bac";
+    const bemSubjects = ["math","physics","svt","arabic","french","english","islamic","history","civic","tamazight"];
+    const examSubjects = exam === "middle" ? window.MADRASATI_DATA.subjects.filter((sub) => bemSubjects.includes(sub.id)) : window.MADRASATI_DATA.subjects;
     const app = document.getElementById("app");
     app.innerHTML = `<section class="section"><div class="container">
       <div class="section-header"><h1 class="section-title">${t("examsTitle")}</h1><p class="section-desc">${t("examsDesc")}</p></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px"><a class="btn ${exam === "bac" ? "btn-primary" : "btn-soft"} btn-sm" href="#/exams?exam=bac">${t("examBac")}</a><a class="btn ${exam === "middle" ? "btn-primary" : "btn-soft"} btn-sm" href="#/exams?exam=bem">${t("examBem")}</a></div>
       <div class="surface-card" style="margin-bottom:18px"><label class="form-label" for="exam-wilaya">${t("filterWilaya")}</label>
       <select class="form-control" id="exam-wilaya"><option value="">${t("allOption")}</option>${window.MADRASATI_DATA.wilayas.map((w) => `<option value="${w.code}">${w.code} — ${escapeHtml(w[state.lang] || w.ar)}</option>`).join("")}</select></div>
-      <div class="subjects-grid">${window.MADRASATI_DATA.subjects.map((sub) => `<a class="surface-card exam-subject-link" data-subject="${sub.id}" href="#/search?level=${exam}&subject=${sub.id}" style="text-decoration:none"><strong>${escapeHtml(sub.symbol)} ${escapeHtml(sub[state.lang])}</strong><div class="section-desc">${t("browseTeachers")} — ${exam === "bac" ? "BAC" : "BEM"}</div></a>`).join("")}</div>
+      <div class="subjects-grid">${examSubjects.map((sub) => `<a class="surface-card exam-subject-link" data-subject="${sub.id}" href="#/search?level=${exam}&subject=${sub.id}" style="text-decoration:none"><strong>${escapeHtml(sub.symbol)} ${escapeHtml(sub[state.lang])}</strong><div class="section-desc">${t("browseTeachers")} — ${exam === "bac" ? "BAC" : "BEM"}</div></a>`).join("")}</div>
     </div></section>`;
     document.getElementById("exam-wilaya").addEventListener("change", (e) => {
       const wilaya = e.target.value;
@@ -1431,10 +1433,6 @@
             <div class="surface-card">
               <h3 style="margin-top:0;">🎯 ${t("examPacksTitle")}</h3>
               <p class="section-desc" style="margin:0;">${t("examPacksDesc")}</p>
-            </div>
-            <div class="surface-card">
-              <h3 style="margin-top:0;">📢 ${t("adminAdsTitle")}</h3>
-              <p class="section-desc" style="margin:0;">${t("noAdsInPrivateNote")}</p>
             </div>
           </div>
         </div>

@@ -500,6 +500,7 @@
             <ul class="footer-links">
               <li><a href="#/">${t("navHome")}</a></li>
               <li><a href="#/search">${t("navSearch")}</a></li>
+              <li><a href="/cours">BAC / BEM</a></li>
               <li><a href="#/pricing">${t("navPricing")}</a></li>
               <li><a href="#/dashboard">${t("navDashboard")}</a></li>
             </ul>

@@ -1439,4 +1439,6 @@ html[dir="ltr"] .ruled-callout {
 .ad-banner a{flex:1;min-width:0}.ad-banner strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ad-banner span{color:var(--text-secondary);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ad-close{border:0;background:transparent;font-size:1.1rem;cursor:pointer;color:var(--text-secondary);padding:4px 8px}
+.ad-banner .ad-cta{flex:none;padding:6px 12px;border-radius:999px;background:var(--accent-gold,#c9a227);color:#1d2433;font-weight:700;white-space:nowrap}
+@media(max-width:640px){.ad-banner .ad-cta{padding:5px 9px;font-size:.85rem}}
 @media(max-width:640px){.ad-banner{margin-inline:10px}.ad-banner img{display:none}}

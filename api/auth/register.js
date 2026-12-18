@@ -50,6 +50,7 @@ export default async function handler(req, res) {
     name: cleanName,
     email: cleanEmail,
     role: cleanRole,
+    teacherId: cleanRole === "teacher" ? uid : "",
     whatsapp: String(whatsapp).slice(0, 24),
     photoUrl: "",
     plan: "free",

@@ -21,6 +21,8 @@
     monthlyBookingsUsed: 0,
     monthlyBookingLimit: 1,
     receipts: [],
+    messages: [],
+    commissionBalanceDzd: 0,
     children: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialChildren)),
     teachers: JSON.parse(JSON.stringify(window.MADRASATI_DATA.teachers)),
     reviews: JSON.parse(JSON.stringify(window.MADRASATI_DATA.reviews)),
@@ -157,7 +159,8 @@
           priceDzd: b.price_dzd,
           bookingFeeDzd: b.booking_fee_dzd,
           meetLink: b.meet_link,
-          teacherWhatsapp: b.teacherWhatsapp || ""
+          classMode: b.class_mode || "individual",
+          teacherWhatsapp: b.teacher_whatsapp || ""
         }));
       }
       if (data.user && data.user.role === "admin") {
@@ -169,6 +172,8 @@
         state.reviews = [...live, ...state.reviews.filter((r) => !live.some((x) => x.id === r.id))];
       }
       state.receipts = Array.isArray(data.receipts) ? data.receipts : [];
+      state.messages = Array.isArray(data.messages) ? data.messages : [];
+      state.commissionBalanceDzd = Number(data.commissionBalanceDzd || 0);
       if (data.verificationOverrides && typeof data.verificationOverrides === "object") {
         Object.entries(data.verificationOverrides).forEach(([tid, status]) => {
           const tr = state.teachers.find((x) => x.id === tid);
@@ -225,9 +230,24 @@
     else if (!digits.startsWith("213")) digits = "213" + digits;
     return `https://wa.me/${digits}`;
   }
-  function waReminderLink(phone) {
-    const base = formatWaLink(phone);
-    return base ? `${base}?text=${encodeURIComponent(t("whatsappBookingText"))}` : "";
+
+  function teacherPricing(teacher) {
+    const individual = Number(teacher.priceDzd) || 1200;
+    return {
+      individual,
+      group: Number(teacher.groupPriceDzd) || Math.round(individual * 0.6 / 50) * 50,
+      groupEnabled: teacher.groupEnabled !== false,
+      groupMax: Math.max(2, Math.min(30, Number(teacher.groupMax) || 8))
+    };
+  }
+  function messagesHtml(b) {
+    if (!["paid", "completed"].includes(b.status)) return `<p class="section-desc" style="font-size:0.84rem;">🔒 ${t("messagingLockedNote")}</p>`;
+    const msgs = (state.messages || []).filter((m) => m.booking_id === b.id);
+    return `<div style="margin-top:10px; border-top:1px solid var(--border); padding-top:10px;">
+      <strong>${t("messagesTitle")}</strong>
+      <div style="display:grid; gap:6px; margin:8px 0;">${msgs.map((m) => `<div class="surface-card" style="padding:8px 10px; ${m.sender_user_id === state.currentUser?.id ? "margin-inline-start:24px;" : "margin-inline-end:24px;"}">${escapeHtml(m.body)}</div>`).join("")}</div>
+      <div style="display:flex; gap:8px;"><input class="form-control" id="msg-${escapeHtml(b.id)}" placeholder="${t("messagePlaceholder")}" maxlength="1000" /><button type="button" class="btn btn-primary btn-sm" data-send-msg="${escapeHtml(b.id)}">${t("sendMessageBtn")}</button></div>
+    </div>`;
   }
 
   const ID_CARD_SVG = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6.5 16a3 3 0 0 1 5 0"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/></svg>`;
@@ -1063,7 +1083,8 @@
 
             <div class="surface-card">
               <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
-                <span class="price-tag" style="font-size:1.4rem;">${teacher.priceDzd.toLocaleString()} <span class="price-unit">${t("perHour")}</span></span>
+                <span class="price-tag" style="font-size:1.4rem;">${teacher.priceDzd.toLocaleString()} <span class="price-unit">${t("perHour")} • ${t("individualClass")}</span></span>
+                ${teacherPricing(teacher).groupEnabled ? `<span class="badge badge-gold">${t("groupClass")}: ${teacherPricing(teacher).group.toLocaleString()} ${t("currency")} ${t("perStudent")} (≤${teacherPricing(teacher).groupMax})</span>` : ""}
                 ${teacher.trialAvailable ? `<span class="badge badge-gold">${l(teacher.trialLabel)}</span>` : ""}
               </div>
 
@@ -1169,7 +1190,8 @@
     const content = document.getElementById("booking-modal-content");
     const count = slotIds.length;
     const bookingFee = 0; // No per-booking platform fee: student subscription + 10% teacher commission
-    const totalTeacherFee = teacher.priceDzd * count;
+    const pricing = teacherPricing(teacher);
+    const totalTeacherFee = pricing.individual * count;
     const cur = t("currency");
     const slotText = slotIds.map((id) => getSlotLabel(teacher, id)).join(" ، ");
     const needsReceipt = false;
@@ -1200,6 +1222,14 @@
         <label style="display:flex;gap:8px"><input type="checkbox" id="b-guardian-consent" /> ${t("guardianConsentLabel")}</label>
       </div></div>
       <p class="section-desc">${t("trialOnceNote")}</p>
+      <div class="form-group">
+        <label class="form-label" for="b-class-mode">${t("classModeLabel")}</label>
+        <select class="form-control" id="b-class-mode">
+          <option value="individual">${t("individualClass")} (${pricing.individual} ${cur})</option>
+          ${pricing.groupEnabled ? `<option value="group">${t("groupClass")} (${pricing.group} ${cur} ${t("perStudent")}, ≤${pricing.groupMax})</option>` : ""}
+        </select>
+        <p class="section-desc" style="font-size:0.84rem;">🔒 ${t("contactHiddenNote")}</p>
+      </div>
       <div class="form-group">
         <label class="form-label" for="b-session-type">${t("sessionTypeLabel")}</label>
         <select class="form-control" id="b-session-type">
@@ -1259,10 +1289,13 @@
       });
     }
 
-    document.getElementById("b-session-type").addEventListener("change", (e) => {
-      document.getElementById("b-teacher-fee").textContent =
-        e.target.value === "trial" ? `0 ${cur}` : `${totalTeacherFee} ${cur}`;
-    });
+    const updateFee = () => {
+      const trial = document.getElementById("b-session-type").value === "trial";
+      const group = document.getElementById("b-class-mode").value === "group";
+      document.getElementById("b-teacher-fee").textContent = trial ? `0 ${cur}` : `${(group ? pricing.group : pricing.individual) * count} ${cur}`;
+    };
+    document.getElementById("b-session-type").addEventListener("change", updateFee);
+    document.getElementById("b-class-mode").addEventListener("change", updateFee);
 
     document.getElementById("b-is-minor").addEventListener("change", (e) => {
       document.getElementById("b-guardian-fields").style.display = e.target.checked ? "grid" : "none";
@@ -1299,7 +1332,10 @@
             guardianName: document.getElementById("b-guardian-name").value.trim(),
             guardianWhatsapp: document.getElementById("b-guardian-wa").value.trim(),
             guardianConsent: document.getElementById("b-guardian-consent").checked,
-            priceDzd: teacher.priceDzd
+            priceDzd: pricing.individual,
+            groupPriceDzd: pricing.group,
+            classMode: document.getElementById("b-class-mode").value,
+            groupMax: pricing.groupMax
           })
         });
         if (!res.ok) {
@@ -1564,12 +1600,12 @@
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                   ${safeMeet && b.status === "paid" ? `<a href="${safeMeet}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t("joinMeeting")}</a>` : ""}
-                  ${b.status === "paid" && tr.whatsapp ? `<a href="${formatWaLink(tr.whatsapp)}" target="_blank" rel="noopener" class="btn whatsapp-btn btn-sm">${t("whatsappContactBtn")}</a>` : ""}
-                  ${tr.whatsapp && b.status !== "cancelled" ? `<a href="${waReminderLink(tr.whatsapp)}" target="_blank" rel="noopener" class="btn whatsapp-btn btn-sm">${t("whatsappReminderBtn")}</a>` : ""}
+                  ${["paid","completed"].includes(b.status) && b.teacherWhatsapp ? `<a href="${formatWaLink(b.teacherWhatsapp)}" target="_blank" rel="noopener" class="btn whatsapp-btn btn-sm">${t("whatsappContactBtn")}</a>` : ""}
                   ${b.status !== "completed" && b.status !== "cancelled" ? `<button class="btn btn-secondary btn-sm" data-cancel-booking="${escapeHtml(b.id)}">${t("cancelBookingBtn")}</button>` : ""}
                   ${b.status === "completed" && !b.reviewRating ? `<span style="display:flex;gap:6px;flex-wrap:wrap"><select class="form-control" id="rate-${escapeHtml(b.id)}" style="width:auto"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select><input class="form-control" id="review-${escapeHtml(b.id)}" placeholder="${t("reviewCommentLabel")}" style="width:180px" /><button class="btn btn-soft btn-sm" data-rate="${escapeHtml(b.id)}">${t("reviewSubmitBtn")}</button></span>` : ""}
                   ${b.complaintStatus !== "open" && b.status !== "cancelled" ? `<span style="display:flex;gap:6px;flex-wrap:wrap"><input class="form-control" id="complaint-${escapeHtml(b.id)}" placeholder="${t("complaintReasonLabel")}" style="width:180px" /><button class="btn btn-danger btn-sm" data-dispute="${escapeHtml(b.id)}">${t("complaintSubmitBtn")}</button></span>` : ""}
                 </div>
+                <div style="flex-basis:100%;">${messagesHtml(b)}</div>
               </div>
             `;
                     })
@@ -1634,8 +1670,15 @@
               <input type="tel" dir="ltr" class="form-control" id="t-edit-wa" value="${escapeHtml(myTeacher.whatsapp || "")}" placeholder="0550123456" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="t-edit-price">${t("hourlyPriceLabel")}</label>
-              <input type="number" class="form-control" id="t-edit-price" value="${myTeacher.priceDzd}" min="400" max="5000" step="50" />
+              <label class="form-label" for="t-edit-price">${t("hourlyPriceLabel")} — ${t("individualClass")}</label>
+              <input type="number" class="form-control" id="t-edit-price" value="${teacherPricing(myTeacher).individual}" min="200" max="10000" step="50" />
+            </div>
+            <div class="surface-card" style="padding:12px; margin-bottom:14px;">
+              <label style="display:flex; gap:8px; align-items:center;"><input type="checkbox" id="t-group-enabled" ${teacherPricing(myTeacher).groupEnabled ? "checked" : ""} /> ${t("groupEnabledLabel")}</label>
+              <div class="form-group" style="margin-top:10px;"><label class="form-label" for="t-group-price">${t("groupPriceLabel")}</label>
+              <input type="number" class="form-control" id="t-group-price" value="${teacherPricing(myTeacher).group}" min="100" max="10000" step="50" /></div>
+              <div class="form-group"><label class="form-label" for="t-group-max">${t("groupMaxLabel")}</label>
+              <input type="number" class="form-control" id="t-group-max" value="${teacherPricing(myTeacher).groupMax}" min="2" max="30" /></div>
             </div>
             <div class="form-group">
               <label class="form-label" for="t-add-cert">${t("certUploadLabel")}</label>
@@ -1699,7 +1742,7 @@
               <p class="section-desc" style="margin:0 0 10px; font-size:0.86rem;">${t("launchCommissionDesc")}</p>
               <div style="display:grid; gap:8px;">
                 <label class="form-label" for="t-inv-amount">${t("commissionAmountLabel")}</label>
-                <input type="number" class="form-control" id="t-inv-amount" min="1" step="1" placeholder="0" />
+                <label class="form-label">${t("commissionBalanceLabel")}: <strong>${Number(state.commissionBalanceDzd || 0).toLocaleString()} ${t("currency")}</strong></label><p class="section-desc" style="font-size:0.84rem;">${t("commissionDueNote")}</p><input type="number" class="form-control" id="t-inv-amount" min="1" step="1" value="${Number(state.commissionBalanceDzd || 0)}" />
                 <input type="text" class="form-control" id="t-inv-tx" placeholder="${t("receiptTxLabel")}" />
                 ${fileInputHtml("t-inv-receipt-input")}
                 <button type="button" class="btn btn-primary btn-sm" id="t-inv-submit-btn" style="width:fit-content;">${t("teacherInvoiceUploadBtn")}</button>
@@ -1727,6 +1770,8 @@
                     })
                     .join("")
             }
+            <h3 style="margin-top:20px;">${t("messagesTitle")}</h3>
+            ${state.bookings.filter((b) => ["paid","completed"].includes(b.status)).map((b) => `<div class="notebook-card" style="padding:14px; margin-bottom:10px;"><strong>${escapeHtml(getStudentLabel(b))}</strong> — ${escapeHtml(getSubject(b.subjectId)[state.lang])} <span class="badge badge-neutral">${b.classMode === "group" ? t("groupClass") : t("individualClass")}</span>${messagesHtml(b)}</div>`).join("") || `<p class="section-desc">${t("messagingLockedNote")}</p>`}
           </div>
         </div>
       `;
@@ -2093,14 +2138,18 @@
           showToast(t("profileSavedMsg"));
         });
       }
-      saveProfileBtn.addEventListener("click", () => {
+      saveProfileBtn.addEventListener("click", async () => {
         const newPrice = Number(document.getElementById("t-edit-price").value);
         const newWa = document.getElementById("t-edit-wa").value.trim();
         const newIdDoc = (document.getElementById("t-edit-iddoc")?.value || "").trim();
         const checkedSubjs = Array.from(document.querySelectorAll(".t-subj-chk:checked")).map((el) => el.value);
         if (checkedSubjs.length > 0) myTeacher.subjects = checkedSubjs;
-        if (newPrice >= 400) myTeacher.priceDzd = newPrice;
+        if (newPrice >= 200) myTeacher.priceDzd = newPrice;
+        myTeacher.groupEnabled = document.getElementById("t-group-enabled")?.checked;
+        myTeacher.groupPriceDzd = Number(document.getElementById("t-group-price")?.value || 0);
+        myTeacher.groupMax = Number(document.getElementById("t-group-max")?.value || 8);
         myTeacher.whatsapp = newWa;
+        await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: newWa, teacherProfileId: myTeacherId, priceIndividual: myTeacher.priceDzd, priceGroup: myTeacher.groupPriceDzd, groupEnabled: myTeacher.groupEnabled, groupMax: myTeacher.groupMax }) });
         myTeacher.idDoc = newIdDoc;
         if (state.currentUser) state.currentUser.whatsapp = newWa;
         saveState();
@@ -2260,6 +2309,14 @@
       if (res.ok) await syncFromServer();
     }));
 
+    app.querySelectorAll("[data-send-msg]").forEach((btn) => btn.addEventListener("click", async () => {
+      const id = btn.dataset.sendMsg;
+      const text = document.getElementById(`msg-${id}`)?.value.trim();
+      if (!text) return;
+      const res = await apiFetch("/api/bookings", { method: "POST", body: JSON.stringify({ action: "message", bookingId: id, text }) });
+      if (!res.ok) { showToast(res.data.error === "phone_not_allowed_yet" ? t("phoneNotAllowedMsg") : res.data.error === "messaging_locked_until_confirmed" ? t("messagingLockedNote") : (res.data.error || t("sendMessageBtn"))); return; }
+      await syncFromServer();
+    }));
     app.querySelectorAll("[data-verify]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const tid = btn.dataset.verify;

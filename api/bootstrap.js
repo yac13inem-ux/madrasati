@@ -12,7 +12,16 @@ export default async function handler(req, res) {
     if (!verifyCsrf(req, session)) return res.status(403).json({ error: "invalid_csrf" });
     if (!sql) return res.status(503).json({ error: "db_not_configured" });
     await ensureBookingsTable(sql);
-    await sql`UPDATE users SET whatsapp=${String(req.body?.whatsapp || "").slice(0,24)} WHERE id=${session.user.id}`;
+    const b = req.body || {};
+    if (session.user.role === "teacher" && (b.priceIndividual !== undefined || b.groupEnabled !== undefined)) {
+      // Teacher sets own individual/group prices and class cap.
+      const pi = Math.max(200, Math.min(10000, Number(b.priceIndividual) || 1200));
+      const pg = Math.max(100, Math.min(10000, Number(b.priceGroup) || Math.round(pi * 0.6)));
+      const cap = Math.max(2, Math.min(30, Number(b.groupMax) || 8));
+      await sql`UPDATE users SET whatsapp=${String(b.whatsapp || "").slice(0,24)}, teacher_profile_id=${String(b.teacherProfileId || session.user.id).slice(0,32)}, price_individual=${pi}, price_group=${pg}, group_enabled=${Boolean(b.groupEnabled)}, group_max=${cap} WHERE id=${session.user.id}`;
+    } else {
+      await sql`UPDATE users SET whatsapp=${String(b.whatsapp || "").slice(0,24)} WHERE id=${session.user.id}`;
+    }
     return res.status(200).json({ ok: true });
   }
 
@@ -23,6 +32,8 @@ export default async function handler(req, res) {
       csrfToken: session ? session.csrfToken : null,
       customTeachers: [],
       bookings: [],
+      messages: [],
+      commissionBalanceDzd: 0,
       disputes: [],
       reviews: [],
       receipts: [],
@@ -36,12 +47,26 @@ export default async function handler(req, res) {
     // Bookings have no verified owner column yet, so do not expose other
     // users' bookings to ordinary accounts. Admin receives only fields
     // needed for operations (no meet links or contact details).
-    const cols = `id, teacher_id, student_label, subject_id, slot_id, slot_date, session_type, status, price_dzd, booking_fee_dzd, commission_dzd, review_rating, complaint_reason, complaint_status, created_at`;
+    const cols = `id, teacher_id, student_label, subject_id, slot_id, slot_date, session_type, status, price_dzd, booking_fee_dzd, commission_dzd, commission_status, class_mode, group_max, review_rating, complaint_reason, complaint_status, created_at`;
+    // Meet link + teacher WhatsApp are revealed ONLY after confirmation (paid/completed).
     const rows = isAdmin
       ? await sql.query(`SELECT ${cols} FROM bookings ORDER BY created_at DESC LIMIT 100`)
-      : session?.user
-        ? await sql.query(`SELECT ${cols}, meet_link FROM bookings WHERE student_user_id=$1 ORDER BY created_at DESC LIMIT 50`, [session.user.id])
-        : [];
+      : session?.user?.role === "teacher"
+        ? await sql.query(`SELECT ${cols}, CASE WHEN status IN ('paid','completed') THEN meet_link ELSE '' END AS meet_link FROM bookings WHERE teacher_id=$1 OR teacher_id=$2 ORDER BY created_at DESC LIMIT 100`, [session.user.id, session.user.teacherId || ""])
+        : session?.user
+          ? await sql.query(`SELECT ${cols.split(",").map(c=>"b."+c.trim()).join(", ")}, CASE WHEN b.status IN ('paid','completed') THEN b.meet_link ELSE '' END AS meet_link, CASE WHEN b.status IN ('paid','completed') THEN COALESCE(u.whatsapp,'') ELSE '' END AS teacher_whatsapp FROM bookings b LEFT JOIN users u ON u.role='teacher' AND (u.id=b.teacher_id OR u.teacher_profile_id=b.teacher_id) WHERE b.student_user_id=$1 ORDER BY b.created_at DESC LIMIT 50`, [session.user.id])
+          : [];
+    // Internal messages for confirmed bookings the user participates in.
+    let messages = [];
+    if (session?.user && !isAdmin) {
+      messages = await sql`SELECT m.id, m.booking_id, m.sender_user_id, m.sender_role, m.body, m.created_at FROM booking_messages m JOIN bookings b ON b.id=m.booking_id WHERE b.status IN ('paid','completed') AND (b.student_user_id=${session.user.id} OR b.teacher_id=${session.user.id} OR b.teacher_id=${session.user.teacherId || ""}) ORDER BY m.created_at ASC LIMIT 300`;
+    }
+    // Commission balance due from teacher: confirmed commissions minus approved receipts.
+    let commissionBalanceDzd = 0;
+    if (session?.user?.role === "teacher") {
+      const [bal] = await sql`SELECT (SELECT COALESCE(SUM(commission_dzd),0) FROM bookings WHERE (teacher_id=${session.user.id} OR teacher_id=${session.user.teacherId || ""}) AND commission_status='due' AND status IN ('paid','completed')) - (SELECT COALESCE(SUM(amount_dzd),0) FROM payment_receipts WHERE user_id=${session.user.id} AND purpose='teacher_invoice' AND status='approved') AS balance`;
+      commissionBalanceDzd = Math.max(0, Number(bal?.balance || 0));
+    }
     const reviews = await sql`SELECT id, teacher_id, 'Student' AS student_label, review_rating, review_comment, reviewed_at FROM bookings WHERE reviewed_at IS NOT NULL ORDER BY reviewed_at DESC LIMIT 50`;
     const disputes = isAdmin
       ? await sql`SELECT id AS booking_id, teacher_id, student_label, complaint_reason AS reason, complaint_status AS status FROM bookings WHERE complaint_status='open' ORDER BY created_at DESC LIMIT 50`
@@ -97,6 +122,8 @@ export default async function handler(req, res) {
       csrfToken: session ? session.csrfToken : null,
       customTeachers: [],
       bookings: rows,
+      messages,
+      commissionBalanceDzd,
       disputes,
       reviews,
       receipts,

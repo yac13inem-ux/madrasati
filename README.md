@@ -4,9 +4,9 @@
 
 ## التشغيل المحلي الآمن
 ```powershell
-python server.py
+python -m http.server 8765
 ```
-ثم افتح `http://localhost:8765`.
+ثم افتح `http://localhost:8765` (الواجهة فقط؛ دوال `api/` تعمل على Vercel).
 
 ### حساب الأدمن (Owner / Admin)
 لا توجد بيانات أدمن افتراضية في الكود. اضبط في متغيرات بيئة الخادم/Vercel فقط:
@@ -29,7 +29,7 @@ python server.py
 2. **النشر على Vercel للتجربة**:
    - ادخل إلى [vercel.com](https://vercel.com) → **Add New Project** → اختر مستودع `madrasati` من GitHub → اضغط **Deploy**.
    - ملف `vercel.json` يضبط ترويسات الحماية تلقائيًا للواجهة الثابتة.
-   - *ملاحظة تقنية*: عند الانتقال من التجربة إلى الإنتاج الفعلي، اربط الواجهة بقاعدة بيانات سحابية (مثل Supabase / Vercel Postgres) أو استضف `server.py` على خادم دائم لأن استضافة Vercel الثابتة لا تحفظ ملف `madrasati.db` المحلي.
+   - دوال `api/` (12 دالة) تعمل كـ Serverless Functions على Vercel مع قاعدة Neon عبر `DATABASE_URL`.
 3. **اعتماد النطاق الخاص (Custom Domain)**:
    - من لوحة المشروع في Vercel → **Settings** → **Domains** → أضف نطاقك (مثل `madrasati.dz` أو `madrasati.com`) واتبع سجلات `DNS` (`A` / `CNAME`) التي يعرضها Vercel.
 

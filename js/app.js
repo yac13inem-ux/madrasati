@@ -29,7 +29,7 @@
     bookings: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialBookings)),
     disputes: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialDisputes)),
     verificationAuditLog: [],
-    banners: [], adminBanners: [],
+    banners: [], adminBanners: [], bannersLoaded: false,
     topSort: "rating",
     dashboardTab: "upcoming",
     filters: {
@@ -112,7 +112,7 @@
   async function syncFromServer() {
     try {
       const { ok, data } = await apiFetch("/api/bootstrap");
-      if (!ok) return;
+      if (!ok) { state.bannersLoaded = true; renderAdBanner(); return; }
       state.csrfToken = data.csrfToken || null;
       if (data.user) {
         state.currentUser = data.user;
@@ -160,7 +160,7 @@
         state.reviews = [...live, ...state.reviews.filter((r) => !live.some((x) => x.id === r.id))];
       }
       state.receipts = Array.isArray(data.receipts) ? data.receipts : [];
-      state.banners=Array.isArray(data.banners)?data.banners:[]; state.adminBanners=Array.isArray(data.adminBanners)?data.adminBanners:[];
+      state.banners=Array.isArray(data.banners)?data.banners:[]; state.adminBanners=Array.isArray(data.adminBanners)?data.adminBanners:[]; state.bannersLoaded=true;
       state.messages = Array.isArray(data.messages) ? data.messages : [];
       state.commissionBalanceDzd = Number(data.commissionBalanceDzd || 0);
       if (data.verificationOverrides && typeof data.verificationOverrides === "object") {
@@ -171,6 +171,8 @@
       }
       render();
     } catch (e) {
+      state.bannersLoaded = true;
+      renderAdBanner();
       console.warn("Offline/static mode", e);
     }
   }
@@ -3020,11 +3022,19 @@
   function renderAdBanner(){
     const slot=document.getElementById("ad-banner-slot"); if(!slot)return;
     const {path}=getRoute(); const page=path==="/"||path===""?"home":path.slice(1);
+    const publicPages=["home","search","exams","teacher","pricing","about"];
+    if(!state.bannersLoaded||!publicPages.includes(page)){slot.innerHTML="";return;}
     let dismissed={}; try{dismissed=JSON.parse(localStorage.getItem("madrasati_ad_dismissed")||"{}")}catch(e){}
-    const ad=(state.banners||[]).find(a=>{const pg=String(a.pages||"all").split(",");return (pg.includes("all")||pg.includes(page))&&!(dismissed[a.id]>Date.now())});
-    if(!ad){slot.innerHTML="";return;}
-    const inner=`${ad.image_url?`<img src="${escapeHtml(ad.image_url)}" alt="" loading="lazy">`:""}<a ${ad.link_url?`href="${escapeHtml(ad.link_url)}" target="_blank" rel="noopener sponsored"`:""}><strong><em class="badge badge-gold">${t("adBadgeLabel")}</em> ${escapeHtml(ad.title)}</strong>${ad.body?`<span>${escapeHtml(ad.body)}</span>`:""}</a>`;
-    slot.innerHTML=`<div class="ad-banner" role="complementary" aria-label="${t("adBadgeLabel")}">${inner}<button type="button" class="ad-close" data-close-ad="${escapeHtml(ad.id)}" aria-label="${t("adCloseLabel")}">×</button></div>`;
+    const activeAd=(state.banners||[]).find(a=>{const pg=String(a.pages||"all").split(",");return pg.includes("all")||pg.includes(page)});
+    // A dismissed paid banner stays dismissed; the house banner is only a
+    // fallback when no active admin banner targets this public page.
+    const ad=activeAd||{id:"__madrasati_house__",house:true,pages:"all"};
+    if(dismissed[ad.id]>Date.now()){slot.innerHTML="";return;}
+    const inner=ad.house
+      ? `<a href="#/search"><strong><em class="badge badge-gold">${t("houseBannerBadge")}</em> ${t("houseBannerTitle")}</strong><span>${t("houseBannerBody")}</span></a><a class="ad-cta" href="#/auth">${t("houseBannerCta")}</a>`
+      : `${ad.image_url?`<img src="${escapeHtml(ad.image_url)}" alt="" loading="lazy">`:""}<a ${ad.link_url?`href="${escapeHtml(ad.link_url)}" target="_blank" rel="noopener sponsored"`:""}><strong><em class="badge badge-gold">${t("adBadgeLabel")}</em> ${escapeHtml(ad.title)}</strong>${ad.body?`<span>${escapeHtml(ad.body)}</span>`:""}</a>`;
+    const label=ad.house?t("houseBannerBadge"):t("adBadgeLabel");
+    slot.innerHTML=`<div class="ad-banner${ad.house?" ad-banner-house":""}" role="complementary" aria-label="${label}">${inner}<button type="button" class="ad-close" data-close-ad="${escapeHtml(ad.id)}" aria-label="${t("adCloseLabel")}">×</button></div>`;
     slot.querySelector("[data-close-ad]").onclick=()=>{dismissed[ad.id]=Date.now()+86400000;try{localStorage.setItem("madrasati_ad_dismissed",JSON.stringify(dismissed))}catch(e){} renderAdBanner();};
   }
   function render() {

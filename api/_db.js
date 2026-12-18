@@ -23,6 +23,27 @@ export async function ensureBookingsTable(sql) {
       created_at TIMESTAMP DEFAULT NOW()
     )
   `;
+  // Additive columns/tables for guardian consent, reviews, complaints,
+  // commissions and dated slots. Existing deployments migrate in place.
+  for (const stmt of [
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS student_user_id TEXT DEFAULT ''`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS session_type TEXT DEFAULT 'full'`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS slot_date DATE`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS guardian_name TEXT DEFAULT ''`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS guardian_consent BOOLEAN DEFAULT FALSE`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS commission_dzd INTEGER DEFAULT 0`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS review_rating INTEGER`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS review_comment TEXT DEFAULT ''`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS complaint_reason TEXT DEFAULT ''`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS complaint_status TEXT DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS guardian_name TEXT DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS guardian_whatsapp TEXT DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS guardian_consent_at TIMESTAMP`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT DEFAULT 'free'`
+  ]) await sql.query(stmt);
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS bookings_teacher_slot_date_active
+    ON bookings (teacher_id, slot_id, slot_date) WHERE status != 'cancelled' AND slot_date IS NOT NULL`;
   await sql`
     CREATE TABLE IF NOT EXISTS payments (
       order_id TEXT PRIMARY KEY,

@@ -6,9 +6,10 @@
 export const SEO_BASE = "https://madrasati-dz.vercel.app";
 
 export const SEO_EXAMS = {
-  bac: { label: "الباكالوريا BAC", short: "BAC", level: "bac",
+  bac: { label: "الباكالوريا BAC", short: "BAC", level: "bac", subjects: null,
     intro: "تحضير الباكالوريا يحتاج خطة ثابتة: فهم الدرس، حل مواضيع سابقة بالتصحيح النموذجي، ومراجعة مركزة قبل الامتحان." },
   bem: { label: "شهادة التعليم المتوسط BEM", short: "BEM", level: "middle",
+    subjects: ["math","physics","svt","arabic","french","english","islamic","history","civic","tamazight"],
     intro: "تحضير شهادة التعليم المتوسط يبدأ بتثبيت الأساسيات، ثم التدرب على وضعيات إدماجية ومواضيع BEM السابقة بمنهجية الإجابة الصحيحة." }
 };
 
@@ -33,6 +34,9 @@ export const SEO_SUBJECTS = [
   ["tech","التكنولوجيا والهندسة","الأنظمة التقنية والرسم الصناعي والبرمجة، مع تدريب على تحليل الأنظمة وحل المشكلات التقنية."],
   ["cs","المعلوماتية","الخوارزميات والبرمجة وقواعد البيانات، بتدريب عملي على كتابة برامج قصيرة وتتبع تنفيذها."]
 ].map(([id, ar, tip]) => ({ id, ar, tip }));
+
+export const seoSubjectsFor = (exam) =>
+  SEO_EXAMS[exam]?.subjects ? SEO_SUBJECTS.filter((s) => SEO_EXAMS[exam].subjects.includes(s.id)) : SEO_SUBJECTS;
 
 export const SEO_WILAYAS = [
   [1,"أدرار","adrar"],[2,"الشلف","chlef"],[3,"الأغواط","laghouat"],[4,"أم البواقي","oum-el-bouaghi"],
@@ -90,14 +94,14 @@ export function renderSeoPage(query) {
   const exam = SEO_EXAMS[query.exam];
   if (!exam) return null;
   if (kind === "exam") {
-    const links = SEO_SUBJECTS.map((s) => `<a href="/cours/${query.exam}/${s.id}">${esc(s.ar)} ${exam.short}</a>`).join("");
+    const links = seoSubjectsFor(query.exam).map((s) => `<a href="/cours/${query.exam}/${s.id}">${esc(s.ar)} ${exam.short}</a>`).join("");
     const body = `<div class="card"><p>${esc(exam.intro)}</p><p>اختر المادة لعرض خطة التحضير وأساتذة ${esc(exam.label)} في ولايتك:</p>
     <div class="links">${links}</div><p><a class="cta" href="${searchUrl(query.exam)}">تصفح كل أساتذة ${exam.short}</a></p></div>`;
     return { status: 200, html: page({ title: `دروس دعم ${exam.label} في كل المواد | مدرستي`,
       desc: `أساتذة دعم عن بعد لتحضير ${exam.label} في الجزائر: كل المواد، 58 ولاية، حصة تجريبية وشهر أول مجاني.`,
       canonical: `${SEO_BASE}/cours/${query.exam}`, h1: `دروس دعم ${exam.label}`, body }) };
   }
-  const subject = SEO_SUBJECTS.find((s) => s.id === query.subject);
+  const subject = seoSubjectsFor(query.exam).find((s) => s.id === query.subject);
   if (!subject) return null;
   if (kind === "subject") {
     const links = SEO_WILAYAS.map((w) => `<a href="/cours/${query.exam}/${subject.id}/${w.slug}">${esc(subject.ar)} في ${esc(w.ar)}</a>`).join("");
@@ -113,7 +117,7 @@ export function renderSeoPage(query) {
   if (kind === "wilaya") {
     const wilaya = SEO_WILAYAS.find((w) => w.slug === query.wilaya);
     if (!wilaya) return null;
-    const others = SEO_SUBJECTS.filter((s) => s.id !== subject.id)
+    const others = seoSubjectsFor(query.exam).filter((s) => s.id !== subject.id)
       .map((s) => `<a href="/cours/${query.exam}/${s.id}/${wilaya.slug}">${esc(s.ar)} في ${esc(wilaya.ar)}</a>`).join("");
     const body = `<div class="card">
     <p>هل تبحث عن أستاذ ${esc(subject.ar)} في ${esc(wilaya.ar)} لتحضير ${esc(exam.label)}؟ في مدرستي تحضر دروسك عن بعد من بيتك في ${esc(wilaya.ar)}، دون تنقل، مع أستاذ متخصص يتابع تقدمك حصة بعد حصة.</p>
@@ -136,7 +140,7 @@ export function seoSitemapUrls() {
   const urls = [`${SEO_BASE}/`, `${SEO_BASE}/cours`];
   for (const exam of Object.keys(SEO_EXAMS)) {
     urls.push(`${SEO_BASE}/cours/${exam}`);
-    for (const s of SEO_SUBJECTS) {
+    for (const s of seoSubjectsFor(exam)) {
       urls.push(`${SEO_BASE}/cours/${exam}/${s.id}`);
       for (const w of SEO_WILAYAS) urls.push(`${SEO_BASE}/cours/${exam}/${s.id}/${w.slug}`);
     }

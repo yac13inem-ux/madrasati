@@ -3,8 +3,16 @@
  */
 import { readSessionFromReq, verifyCsrf } from "./_auth.js";
 import { getSql, ensureBookingsTable } from "./_db.js";
+import { renderSeoPage } from "./_seo.js";
 
 export default async function handler(req, res) {
+  if (req.method === "GET" && req.query?.seo) { // SEO landing pages, multiplexed (12-function limit)
+    const out = renderSeoPage(req.query);
+    if (!out) return res.status(404).setHeader("Content-Type","text/html; charset=utf-8").send("<!DOCTYPE html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"UTF-8\"><meta name=\"robots\" content=\"noindex\"><title>غير موجود | مدرستي</title></head><body><h1>الصفحة غير موجودة</h1><p><a href=\"/cours\">كل الدروس</a></p></body></html>");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, s-maxage=86400, stale-while-revalidate=604800");
+    return res.status(out.status).send(out.html);
+  }
   const session = readSessionFromReq(req);
   const sql = getSql();
   if (req.method === "POST") { // profile update multiplexed here (12-function limit)

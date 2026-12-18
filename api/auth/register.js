@@ -10,11 +10,14 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const { name = "", email = "", password = "", otp = "", role = "student", whatsapp = "" } = req.body || {};
+  const { name = "", email = "", password = "", otp = "", role = "student", whatsapp = "", isMinor = false, guardianName = "", guardianWhatsapp = "", guardianConsent = false } = req.body || {};
   const cleanName = String(name).trim().slice(0, 80);
   const cleanEmail = String(email).trim().toLowerCase();
   const cleanRole = role === "teacher" ? "teacher" : "student";
 
+  if (cleanRole === "student" && isMinor && (!guardianConsent || !String(guardianName).trim() || String(guardianWhatsapp).replace(/\D/g, "").length < 9)) {
+    return res.status(400).json({ error: "guardian_consent_required" });
+  }
   if (!cleanName || !/^[^\s@]+@gmail\.com$/.test(cleanEmail) || String(password).length < 6) {
     return res.status(400).json({ error: "invalid_input" });
   }
@@ -36,8 +39,8 @@ export default async function handler(req, res) {
     }
     const pwHash = hashPasswordScrypt(password);
     await sql`
-      INSERT INTO users (id, name, email, password_hash, role, whatsapp)
-      VALUES (${uid}, ${cleanName}, ${cleanEmail}, ${pwHash}, ${cleanRole}, ${String(whatsapp).slice(0, 24)})
+      INSERT INTO users (id, name, email, password_hash, role, whatsapp, guardian_name, guardian_whatsapp, guardian_consent_at)
+      VALUES (${uid}, ${cleanName}, ${cleanEmail}, ${pwHash}, ${cleanRole}, ${String(whatsapp).slice(0, 24)}, ${isMinor ? String(guardianName).slice(0,80) : ""}, ${isMinor ? String(guardianWhatsapp).slice(0,24) : ""}, ${isMinor && guardianConsent ? new Date().toISOString() : null})
     `;
   }
 
@@ -56,6 +59,7 @@ export default async function handler(req, res) {
   };
 
   const sessionToken = signToken({ user, csrfToken, exp: Date.now() + 86400 * 7 * 1000 });
+  if (!sessionToken) return res.status(503).json({ error: "auth_not_configured" });
   res.setHeader("Set-Cookie", [
     `madrasati_session=${sessionToken}; HttpOnly; SameSite=Strict; Secure; Path=/; Max-Age=${86400 * 7}`,
     `madrasati_otp=; HttpOnly; SameSite=Strict; Secure; Path=/; Max-Age=0`

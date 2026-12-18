@@ -751,6 +751,34 @@ html[dir="ltr"] .ruled-callout {
   outline: none;
 }
 
+/* Localized file picker (native button text is not translatable) */
+.file-input-custom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+
+.file-input-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.file-input-native:focus-visible + .file-input-btn {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.file-input-name {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
 .search-layout {
   display: grid;
   grid-template-columns: 290px 1fr;
@@ -1282,5 +1310,38 @@ html[dir="ltr"] .ruled-callout {
     padding: 12px;
     gap: 10px;
     font-size: 0.9rem;
+  }
+}
+
+/* ==========================================================================
+   Students scene + revenue model (lightweight CSS motion, science subjects)
+   ========================================================================== */
+.students-scene-wrap { margin: 0 0 16px; text-align: center; }
+.students-scene { width: 100%; max-width: 420px; height: auto; }
+.students-scene-wrap figcaption { font-size: 0.8rem; color: var(--text-secondary); margin-top: 4px; }
+.students-scene .scene-symbol { font-weight: 700; font-family: inherit; }
+.scene-float-a { animation: floatSlow 3.6s ease-in-out infinite; }
+.scene-float-b { animation: floatSlow 4.4s ease-in-out infinite reverse; }
+.scene-float-c { animation: floatSlow 5.2s ease-in-out infinite; }
+.scene-bob { animation: floatSlow 4.8s ease-in-out infinite; }
+.scene-bob-delay { animation-delay: 1.2s; }
+.scene-orbit { animation: spinSlow 40s linear infinite; transform-origin: 160px 86px; }
+.scene-wave { transform-origin: 176px 122px; animation: waveHand 2.8s ease-in-out infinite; }
+.scene-pulse-line { animation: pulseSoft 2.6s ease-in-out infinite; }
+@keyframes waveHand {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-14deg); }
+}
+.revenue-card { display: grid; gap: 8px; align-content: start; }
+.revenue-card h3 { margin: 0; }
+.revenue-card p { margin: 0; font-size: 0.92rem; }
+
+/* Respect users who prefer reduced motion: stop decorative animation */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

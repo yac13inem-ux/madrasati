@@ -51,7 +51,7 @@ export default async function handler(req, res) {
           totalStudents: 2,
           totalTeachers: 11,
           totalBookings: rows.length,
-          totalRevenueDzd: rows.length * 200,
+          totalRevenueDzd: receipts.filter((r) => r.status === "approved").reduce((sum, r) => sum + (Number(r.amount_dzd) || 0), 0),
           recentUsers: [
             { id: "u_admin", name: session.user.name, maskedEmail: "ad***@gmail.com", role: "admin", createdAt: "2026-12-06" }
           ]

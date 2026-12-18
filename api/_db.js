@@ -16,9 +16,9 @@ export async function ensureBookingsTable(sql) {
       student_label TEXT NOT NULL,
       subject_id TEXT NOT NULL,
       slot_id TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending_payment',
+      status TEXT NOT NULL DEFAULT 'requested',
       price_dzd INTEGER NOT NULL DEFAULT 0,
-      booking_fee_dzd INTEGER NOT NULL DEFAULT 200,
+      booking_fee_dzd INTEGER NOT NULL DEFAULT 0,
       meet_link TEXT DEFAULT '',
       created_at TIMESTAMP DEFAULT NOW()
     )

@@ -47,6 +47,7 @@
       level: "",
       language: "",
       mode: "",
+      wilaya: "",
       maxPrice: 2500,
       verifiedOnly: false
     },
@@ -191,6 +192,13 @@
     return state.teachers.find((tr) => tr.id === id) || state.teachers[0];
   }
 
+  function teacherWilayaCode(teacher) {
+    if (teacher.wilayaCode) return Number(teacher.wilayaCode);
+    const names = typeof teacher.wilaya === "string" ? [teacher.wilaya] : [teacher.wilaya?.ar, teacher.wilaya?.fr, teacher.wilaya?.en];
+    const found = (window.MADRASATI_DATA.wilayas || []).find((w) => names.includes(w.ar) || names.includes(w.fr) || names.includes(w.en));
+    return found ? found.code : null;
+  }
+
   function getSlotLabel(teacher, slotId) {
     const found = (teacher.slots || []).find((s) => s.id === slotId);
     return found ? l(found) : slotId;
@@ -310,6 +318,55 @@
     return svgs[subjectId] || svgs.math;
   }
 
+  // Stylized pupils/students learning remotely (inline SVG illustration,
+  // no real photos of children, no external assets). Faceless figures with
+  // floating science/subject symbols; CSS animates them gently.
+  function getStudentsSceneSvg() {
+    return `<svg class="students-scene" viewBox="0 0 320 170" role="img" aria-label="${t("studentsSceneCaption")}" fill="none">
+      <circle class="scene-orbit" cx="160" cy="86" r="74" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="4 7"/>
+      <g class="scene-float scene-float-a" stroke="var(--blue-primary)" stroke-width="2" stroke-linecap="round">
+        <ellipse cx="52" cy="38" rx="17" ry="7" transform="rotate(28 52 38)"/>
+        <ellipse cx="52" cy="38" rx="17" ry="7" transform="rotate(-28 52 38)"/>
+        <circle cx="52" cy="38" r="3.2" fill="var(--blue-primary)" stroke="none"/>
+      </g>
+      <g class="scene-float scene-float-b" stroke="var(--primary)" stroke-width="2.2" stroke-linecap="round">
+        <path d="M262 30h-14l7 9-7 9h14"/><circle cx="266" cy="52" r="3"/>
+      </g>
+      <g class="scene-float scene-float-c" stroke="#B9770E" stroke-width="2" stroke-linecap="round">
+        <path d="M286 84h-11a3 3 0 0 0-3 3v15a2 2 0 0 1 2-2h12V84z"/>
+        <path d="M250 84h11a3 3 0 0 1 3 3v15a2 2 0 0 0-2-2h-12V84z"/>
+      </g>
+      <text class="scene-symbol scene-float-b" x="30" y="104" font-size="17" fill="var(--primary)">π</text>
+      <text class="scene-symbol scene-float-a" x="282" y="140" font-size="15" fill="var(--blue-primary)">√x</text>
+      <text class="scene-symbol scene-float-c" x="140" y="26" font-size="14" fill="#B9770E">E=mc²</text>
+      <!-- pupil with book -->
+      <g class="scene-bob">
+        <circle cx="96" cy="86" r="15" fill="#F2C49B"/>
+        <path d="M81 84a15 15 0 0 1 30 0l-2-9a15 11 0 0 0-26 0z" fill="#3B2F2F"/>
+        <path d="M74 132c2-18 10-27 22-27s20 9 22 27z" fill="var(--primary)"/>
+        <path d="M78 122h16a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H78z" fill="#FFFFFF" stroke="var(--border)"/>
+        <path d="M114 122H98a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h17z" fill="#FFFFFF" stroke="var(--border)"/>
+      </g>
+      <!-- student with laptop -->
+      <g class="scene-bob scene-bob-delay">
+        <circle cx="224" cy="80" r="16" fill="#C68642"/>
+        <path d="M208 78a16 16 0 0 1 32 0l-1-8a16 12 0 0 0-30 0z" fill="#1F2937"/>
+        <path d="M200 132c2-20 11-30 24-30s22 10 24 30z" fill="var(--blue-primary)"/>
+        <rect x="202" y="116" width="44" height="28" rx="3" fill="#E8EEF4" stroke="var(--blue-primary)" stroke-width="2"/>
+        <path class="scene-pulse-line" d="M210 130h8l3-6 4 10 3-4h10" stroke="var(--primary)" stroke-width="2" stroke-linecap="round"/>
+        <rect x="196" y="144" width="56" height="5" rx="2.5" fill="var(--blue-primary)"/>
+      </g>
+      <!-- small pupil raising hand -->
+      <g class="scene-bob">
+        <circle cx="160" cy="104" r="12" fill="#FFDBAC"/>
+        <path d="M148 102a12 12 0 0 1 24 0l-2-7a12 9 0 0 0-20 0z" fill="#5B3A29"/>
+        <path d="M142 140c2-15 8-22 18-22s16 7 18 22z" fill="#B9770E"/>
+        <path class="scene-wave" d="M176 122l12-16" stroke="#B9770E" stroke-width="6" stroke-linecap="round"/>
+      </g>
+      <line x1="40" y1="152" x2="280" y2="152" stroke="var(--border)" stroke-width="2" stroke-linecap="round"/>
+    </svg>`;
+  }
+
   function getWeightedScore(teacher) {
     const m = 10;
     const C = 4.3;
@@ -351,6 +408,17 @@
 
   function navigate(hash) {
     window.location.hash = hash;
+  }
+
+  // Localized file picker: the native <input type="file"> button text
+  // ("Choose File / No file chosen") follows the browser language, not the
+  // site language, so render our own translated button + file name.
+  function fileInputHtml(id, extraAttrs = "") {
+    return `<label class="file-input-custom">
+      <input type="file" class="file-input-native" id="${id}" accept="image/*" ${extraAttrs} />
+      <span class="btn btn-soft btn-sm file-input-btn">${t("chooseFileBtn")}</span>
+      <span class="file-input-name">${t("noFileChosen")}</span>
+    </label>`;
   }
 
   function renderNav() {
@@ -551,6 +619,10 @@
           </div>
 
           <div class="hero-visual-card">
+            <figure class="students-scene-wrap">
+              ${getStudentsSceneSvg()}
+              <figcaption>${t("studentsSceneCaption")}</figcaption>
+            </figure>
             <div class="commute-compare">
               <div class="compare-item">
                 <span class="subject-symbol" style="background:var(--danger-bg); color:var(--danger-text);">✕</span>
@@ -751,6 +823,7 @@
       if (f.level && !teacher.levels.includes(f.level)) return false;
       if (f.language && !teacher.languages.includes(f.language)) return false;
       if (f.mode && !teacher.mode.includes(f.mode)) return false;
+      if (f.wilaya && teacherWilayaCode(teacher) !== Number(f.wilaya)) return false;
       if (f.maxPrice && teacher.priceDzd > Number(f.maxPrice)) return false;
       if (f.verifiedOnly && teacher.verified !== "verified") return false;
       return true;
@@ -795,6 +868,14 @@
                 <option value="">${t("allOption")}</option>
                 <option value="remote" ${f.mode === "remote" ? "selected" : ""}>${t("modeRemote")}</option>
                 <option value="in_person" ${f.mode === "in_person" ? "selected" : ""}>${t("modeInPerson")}</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="f-wilaya">${t("filterWilaya")}</label>
+              <select class="form-control" id="f-wilaya">
+                <option value="">${t("allOption")}</option>
+                ${(window.MADRASATI_DATA.wilayas || []).map((w) => `<option value="${w.code}" ${Number(f.wilaya) === w.code ? "selected" : ""}>${w.code} — ${escapeHtml(w[state.lang] || w.ar)}</option>`).join("")}
               </select>
             </div>
 
@@ -845,13 +926,14 @@
       </section>
     `;
 
-    ["f-subject", "f-level", "f-lang", "f-mode", "f-price", "f-verified"].forEach((id) => {
+    ["f-subject", "f-level", "f-lang", "f-mode", "f-wilaya", "f-price", "f-verified"].forEach((id) => {
       document.getElementById(id).addEventListener("change", () => {
         state.filters = {
           subject: document.getElementById("f-subject").value,
           level: document.getElementById("f-level").value,
           language: document.getElementById("f-lang").value,
           mode: document.getElementById("f-mode").value,
+          wilaya: document.getElementById("f-wilaya").value,
           maxPrice: Number(document.getElementById("f-price").value),
           verifiedOnly: document.getElementById("f-verified").checked
         };
@@ -861,7 +943,7 @@
     });
 
     document.getElementById("f-reset").addEventListener("click", () => {
-      state.filters = { subject: "", level: "", language: "", mode: "", maxPrice: 2500, verifiedOnly: false };
+      state.filters = { subject: "", level: "", language: "", mode: "", wilaya: "", maxPrice: 2500, verifiedOnly: false };
       saveState();
       renderSearch();
     });
@@ -1048,11 +1130,11 @@
     const modal = document.getElementById("booking-modal");
     const content = document.getElementById("booking-modal-content");
     const count = slotIds.length;
-    const bookingFee = 200 * count;
+    const bookingFee = 0; // No per-booking platform fee: student subscription + 10% teacher commission
     const totalTeacherFee = teacher.priceDzd * count;
     const cur = t("currency");
     const slotText = slotIds.map((id) => getSlotLabel(teacher, id)).join(" ، ");
-    const needsReceipt = state.plan !== "paid" && state.monthlyBookingsUsed >= 1;
+    const needsReceipt = false;
     let receiptDataUrl = "";
 
     content.innerHTML = `
@@ -1095,7 +1177,7 @@
           </div>
           <div class="form-group" style="margin-bottom:0;">
             <label class="form-label" for="r-receipt-input">${t("receiptFileLabel")}</label>
-            <input type="file" class="form-control" id="r-receipt-input" accept="image/*" required />
+            ${fileInputHtml("r-receipt-input", "required")}
           </div>
         </div>
       ` : ""}
@@ -1191,16 +1273,6 @@
         modal.classList.remove("open");
         showToast(t("receiptSubmittedOk"));
       } else {
-        for (const item of createdBookingIds) {
-          await apiFetch("/api/payments/checkout", {
-            method: "POST",
-            body: JSON.stringify({
-              bookingId: item.bookingId,
-              method: paymentMethod,
-              idempotencyKey: `idem_${item.bookingId}_${item.sid}`
-            })
-          });
-        }
         modal.classList.remove("open");
         showToast(t("bookingSuccessMsg"));
       }
@@ -1231,11 +1303,30 @@
             <p class="section-desc" style="margin:0;">${t("launchCommissionDesc")}</p>
           </div>
 
+          <h2 class="section-title" style="font-size:1.25rem;">${t("revenueModelTitle")}</h2>
+          <div class="grid-3 revenue-model-grid" style="margin-bottom:24px;">
+            <div class="surface-card revenue-card">
+              <div class="subject-anim-box" aria-hidden="true">${getSubjectAnimSvg("accounting")}</div>
+              <h3>${t("bookingFeeCardTitle")}</h3>
+              <p class="section-desc">${t("bookingFeeCardDesc")}</p>
+            </div>
+            <div class="surface-card revenue-card">
+              <div class="subject-anim-box" aria-hidden="true">${getSubjectAnimSvg("physics")}</div>
+              <h3>${t("trialCardTitle")}</h3>
+              <p class="section-desc">${t("trialCardDesc")}</p>
+            </div>
+            <div class="surface-card revenue-card">
+              <div class="subject-anim-box" aria-hidden="true">${getSubjectAnimSvg("economics")}</div>
+              <h3>${t("featuredCardTitle")}</h3>
+              <p class="section-desc">${t("featuredCardDesc")}</p>
+            </div>
+          </div>
+
           <div class="grid-2" style="margin-bottom:24px;">
             <div class="surface-card">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                 <h2 style="margin:0;">${t("freePlanTitle")}</h2>
-                ${activePlan === "free" ? `<span class="badge badge-verified">${t("currentPlanBadge")}</span>` : ""}
+                ${state.currentUser && activePlan === "free" ? `<span class="badge badge-verified">${t("currentPlanBadge")}</span>` : ""}
               </div>
               <p class="price-tag" style="font-size:1.5rem; margin:14px 0;">${t("freePlanPrice")}</p>
               <ul style="padding-inline-start:20px; color:var(--text-secondary); line-height:1.9;">
@@ -1259,11 +1350,11 @@
                 <li>${t("teacherAnalyticsBullet")}</li>
                 <li>${t("studentSaveTeachersBullet")}</li>
               </ul>
-              ${activePlan === "free" ? `
+              ${state.currentUser && activePlan === "free" ? `
                 <div class="surface-card" style="padding:12px; margin-bottom:14px;">
                   <strong style="display:block; margin-bottom:8px; font-size:0.9rem;">🧾 ${t("receiptUploadTitle")}</strong>
                   <input type="text" class="form-control" id="p-tx-number" placeholder="${t("receiptTxLabel")}" style="margin-bottom:8px;" />
-                  <input type="file" class="form-control" id="p-receipt-input" accept="image/*" />
+                  ${fileInputHtml("p-receipt-input")}
                 </div>
               ` : ""}
               <button type="button" class="btn btn-primary" id="upgrade-plan-btn" ${activePlan === "paid" ? "disabled" : ""}>
@@ -1312,7 +1403,7 @@
         method: "POST",
         body: JSON.stringify({
           purpose: "student_plan",
-          amountDzd: 500,
+          amountDzd: 200,
           txNumber,
           receiptHash,
           receiptImage: planReceiptDataUrl
@@ -1547,8 +1638,10 @@
               </div>
               <p class="section-desc" style="margin:0 0 10px; font-size:0.86rem;">${t("launchCommissionDesc")}</p>
               <div style="display:grid; gap:8px;">
+                <label class="form-label" for="t-inv-amount">${t("commissionAmountLabel")}</label>
+                <input type="number" class="form-control" id="t-inv-amount" min="1" step="1" placeholder="0" />
                 <input type="text" class="form-control" id="t-inv-tx" placeholder="${t("receiptTxLabel")}" />
-                <input type="file" class="form-control" id="t-inv-receipt-input" accept="image/*" />
+                ${fileInputHtml("t-inv-receipt-input")}
                 <button type="button" class="btn btn-primary btn-sm" id="t-inv-submit-btn" style="width:fit-content;">${t("teacherInvoiceUploadBtn")}</button>
               </div>
             </div>
@@ -1842,7 +1935,8 @@
         }
         tInvSubmit.addEventListener("click", async () => {
           const txNumber = (document.getElementById("t-inv-tx")?.value || "").trim();
-          if (!txNumber || !tInvDataUrl) {
+          const commissionAmount = Number(document.getElementById("t-inv-amount")?.value || 0);
+          if (!txNumber || !tInvDataUrl || !(commissionAmount > 0)) {
             showToast(t("receiptMissingErr"));
             return;
           }
@@ -1851,7 +1945,7 @@
             method: "POST",
             body: JSON.stringify({
               purpose: "teacher_invoice",
-              amountDzd: 1000,
+              amountDzd: commissionAmount,
               txNumber,
               receiptHash,
               receiptImage: tInvDataUrl
@@ -2347,7 +2441,7 @@
                           <div class="form-group">
                             <label class="form-label" for="a-wilaya">${t("wilayaLabel")}</label>
                             <select class="form-control" id="a-wilaya">
-                              ${["الجزائر العاصمة", "وهران", "قسنطينة", "سطيف", "تيزي وزو", "بجاية", "البليدة", "عنابة", "تلمسان", "باتنة", "بسكرة", "ورقلة", "بومرداس", "تيبازة", "الشلف", "جيجل", "سكيكدة", "مستغانم", "المسيلة", "تبسة", "غرداية", "أدرار", "تمنراست"].map((w) => `<option value="${w}">${w}</option>`).join("")}
+                              ${(window.MADRASATI_DATA.wilayas || []).map((w) => `<option value="${escapeHtml(w.ar)}">${w.code} — ${escapeHtml(w[state.lang] || w.ar)}</option>`).join("")}
                             </select>
                           </div>
                           <div class="form-group">
@@ -2659,7 +2753,7 @@
         title: "شروط الاستخدام ونظام الوساطة",
         items: [
           ["1. صفة المنصة (وسيط رقمي)", "تعمل منصة «مدرستي» كوسيط تقني يربط التلاميذ وأولياء الأمور بأساتذة الدعم عن بُعد في الجزائر، ولا تُعد مدرسة نظامية ولا طرفًا في العقد التعليمي المباشر."],
-          ["2. آلية الدفع", "تدفع رسم حجز بسيطًا للمنصة (200 دج) عند تأكيد الحجز عبر الذهبية أو CIB، ويُتفق على ثمن الحصة ويُدفع مباشرة مع الأستاذ. المنصة غير مسؤولة عن دفع ثمن الحصة في هذه المرحلة، ويُؤكَّد الحجز فقط بعد إشعار موقّع من البوابة."],
+          ["2. آلية الدفع", "اشتراك التلميذ 200 دج/شهر مع شهر أول مجاني. ثمن الحصة يُتفق عليه ويُدفع مباشرة للأستاذ، والمنصة تأخذ عمولة 10% من الأستاذ بعد شهره الأول المجاني، وفقط إذا حصل على تلاميذ؛ إن لم يحصل على تلاميذ فلا عمولة. الحصة التجريبية مجانية أو بسعر رمزي عند الأساتذة المشاركين، وباقات BAC/BEM شهرية بسعر معلن، والإبراز المدفوع يُفعَّل لاحقًا ويُعلَّم بوضوح."],
           ["3. السلوك والالتزام", "يُمنع تبادل عبارات مسيئة أو استغلال المنصة خارج الغرض التعليمي، ويُحظر التحايل على نظام الحجز."],
           ["4. التقييمات والنزاعات", "لا يُنشر أي تقييم إلا بعد حصة مؤكدة، وللمشرف حق مراجعة التقييمات أو تجميد الحصص المتنازع عليها."]
         ]
@@ -2668,7 +2762,7 @@
         title: "Conditions d'utilisation et statut d'intermédiaire",
         items: [
           ["1. Rôle d'intermédiaire", "Madrasati agit comme plateforme numérique d'intermédiation reliant élèves/parents et enseignants indépendants."],
-          ["2. Modalités de paiement", "Vous réglez de petits frais de réservation (200 DA) à la plateforme via Edahabia/CIB ; le prix du cours est convenu et payé directement au professeur. La plateforme n'est pas responsable du paiement du cours."],
+          ["2. Modalités de paiement", "Abonnement élève : 200 DA/mois avec premier mois gratuit. Le prix du cours est convenu et payé directement au professeur ; la plateforme prend une commission de 10 % à l’enseignant après son premier mois gratuit, uniquement s’il obtient des élèves — sans élèves, aucune commission. Séance d’essai gratuite ou symbolique chez les enseignants participants, packs BAC/BEM mensuels à prix affiché, mise en avant payante activée plus tard et clairement signalée."],
           ["3. Conduite", "Tout comportement inapproprié ou contournement de la plateforme entraîne la suspension du compte."]
         ]
       },
@@ -2676,7 +2770,7 @@
         title: "Terms of Service & Intermediary Role",
         items: [
           ["1. Digital Intermediary", "Madrasati acts as a technical intermediary connecting students/parents with independent tutors in Algeria."],
-          ["2. Payment Terms", "You pay a small booking fee (200 DZD) to the platform via Edahabia/CIB; the lesson price is agreed and paid directly to the teacher. The platform is not responsible for the lesson payment."],
+          ["2. Payment Terms", "Student subscription: 200 DZD/month with the first month free. The lesson price is agreed and paid directly to the teacher; the platform takes a 10% commission from the teacher after the teacher’s free first month, only if the teacher gets students — no students, no commission. Trial lessons are free or symbolic-price with participating teachers, BAC/BEM packs are monthly at a stated price, and paid featuring will be enabled later and clearly labelled."],
           ["3. Conduct & Reviews", "Only confirmed sessions can be reviewed. Abusive conduct results in account suspension."]
         ]
       }
@@ -2688,7 +2782,7 @@
       ar: {
         title: "سياسة الإلغاء والاسترجاع",
         items: [
-          ["1. غياب الأستاذ أو إلغاؤه للحصة", "إذا تغيّب الأستاذ عن الحصة المؤكدة أو ألغاها، يُسترجع رسم الحجز (200 دج) كاملًا للتلميذ."],
+          ["1. غياب الأستاذ أو إلغاؤه للحصة", "إذا تغيّب الأستاذ عن الحصة المؤكدة أو ألغاها، لا تُحتسب الحصة ولا عمولة عليها، ويُعاد جدولة الحصة أو يُسترجع ثمنها المدفوع للأستاذ مباشرة وفق الاتفاق بين الطرفين وبمراجعة المشرف عند النزاع. اشتراك التلميذ 200 دج/شهر بعد الشهر الأول المجاني ولا يُسترجع عن شهر بدأ استعماله إلا عند خطأ من المنصة."],
           ["2. مهلة الرد (24 ساعة)", "عند إرسال طلب حجز، يملك الأستاذ مهلة 24 ساعة للقبول أو الرفض؛ وإلا يُلغى الطلب تلقائيًا دون احتساب أي رسوم."],
           ["3. الإبلاغ عن مشكلة (النزاعات)", "يتيح زر «أبلغ عن مشكلة» في صفحة حصصي تجميد حالة الحصة والتحويل فورًا ليراجعها المشرف ويقرر التعويض أو الاسترجاع."]
         ]
@@ -2696,7 +2790,7 @@
       fr: {
         title: "Politique d'annulation et de remboursement",
         items: [
-          ["1. Absence de l'enseignant", "En cas d'absence ou d'annulation par l'enseignant, les frais de réservation (200 DA) sont intégralement remboursés."],
+          ["1. Absence de l'enseignant", "En cas d'absence ou d'annulation par l'enseignant, la séance n'est pas comptée et aucune commission n'est due ; la séance est reportée ou son prix, payé directement au professeur, est remboursé selon l'accord des parties, avec arbitrage en cas de litige. L'abonnement élève de 200 DA/mois après le premier mois gratuit n'est pas remboursé pour un mois commencé, sauf erreur de la plateforme."],
           ["2. Délai de réponse (24h)", "Toute demande sans réponse sous 24h est automatiquement annulée sans frais."],
           ["3. Litiges", "Le bouton « Signaler un problème » gèle immédiatement le dossier pour arbitrage par l'administrateur."]
         ]
@@ -2704,7 +2798,7 @@
       en: {
         title: "Cancellation & Refund Policy",
         items: [
-          ["1. Teacher Absence", "If a teacher misses or cancels a confirmed lesson, the 200 DZD booking fee is fully refunded."],
+          ["1. Teacher Absence", "If a teacher misses or cancels a confirmed lesson, the lesson is not counted and no commission is due; it is rescheduled or its price, paid directly to the teacher, is refunded as agreed by the parties, with admin review in a dispute. The 200 DZD/month student subscription after the free first month is not refunded for a month already started, except for a platform error."],
           ["2. 24-Hour Response Window", "Booking requests unaccepted within 24 hours are automatically cancelled with no charge."],
           ["3. Disputes", "Using 'Report Issue' freezes the session for Admin review and resolution."]
         ]
@@ -2789,6 +2883,21 @@
     }
   }
 
+  function renderNotFound() {
+    const app = document.getElementById("app");
+    app.innerHTML = `
+      <section class="section">
+        <div class="container" style="text-align:center; padding:48px 0;">
+          <p style="font-size:3rem; margin:0 0 8px;" aria-hidden="true">404</p>
+          <h1 class="section-title">${t("notFoundTitle")}</h1>
+          <p class="section-desc" style="margin-bottom:24px;">${t("notFoundDesc")}</p>
+          <a href="#/" class="btn btn-primary">${t("notFoundHomeBtn")}</a>
+          <a href="#/search" class="btn btn-soft">${t("navSearch")}</a>
+        </div>
+      </section>
+    `;
+  }
+
   function render() {
     document.getElementById("main-nav").classList.remove("open");
     document.getElementById("booking-modal").classList.remove("open");
@@ -2803,10 +2912,24 @@
     else if (path === "/refund-policy") renderRefundPolicy();
     else if (path === "/privacy") renderPrivacy();
     else if (path === "/about") renderAbout();
-    else renderHome();
+    else if (path === "/" || path === "") renderHome();
+    else renderNotFound();
   }
 
-  window.addEventListener("hashchange", render);
+  // Every route change starts at the top of the new page. Plain render()
+  // calls (language switch, in-page updates) keep the scroll position.
+  window.addEventListener("hashchange", () => {
+    render();
+    window.scrollTo(0, 0);
+  });
+
+  // Show the chosen file name next to our localized file-picker button.
+  document.addEventListener("change", (e) => {
+    const input = e.target;
+    if (!input.classList || !input.classList.contains("file-input-native")) return;
+    const nameEl = input.closest(".file-input-custom")?.querySelector(".file-input-name");
+    if (nameEl) nameEl.textContent = input.files?.[0]?.name || t("noFileChosen");
+  });
 
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.addEventListener("click", () => {

@@ -2425,7 +2425,16 @@
 
             <!-- Right Gmail Registration & Login Card -->
             <div class="auth-card">
-              <div class="tabs">
+              <div class="auth-card-heading">
+                <h2>${isReg ? t("authRegisterTitle") : t("authLoginTitle")}</h2>
+                <p>${isReg ? t("authRegisterSubtitle") : t("authLoginSubtitle")}</p>
+              </div>
+              ${isReg ? `<ol class="auth-steps" aria-label="${t("authRegisterTitle")}">
+                <li><span>1</span>${t("authStepAccount")}</li>
+                <li><span>2</span>${t("authStepDetails")}</li>
+                <li><span>3</span>${t("authStepVerify")}</li>
+              </ol>` : ""}
+              <div class="tabs auth-tabs">
                 <button type="button" class="tab-btn ${isReg ? "active" : ""}" id="auth-tab-register">${t("tabRegister")}</button>
                 <button type="button" class="tab-btn ${!isReg ? "active" : ""}" id="auth-tab-login">${t("tabLogin")}</button>
               </div>
@@ -2437,19 +2446,19 @@
                 </button>
               </div>
 
-              <div class="auth-divider"><span dir="ltr">@gmail.com</span></div>
+              <div class="auth-divider"><span>${t("authOrDivider")}</span></div>
 
-              <form id="auth-form">
+              <form id="auth-form" class="auth-form">
                 ${
                   isReg
                     ? `<div class="form-group">
                         <label class="form-label">${t("accountRoleLabel")}</label>
                         <div class="role-picker">
-                          <button type="button" class="role-option ${selectedRole === "student" ? "selected" : ""}" data-pick-role="student">🎓 ${t("roleStudent")} / ${t("roleParent")}</button>
-                          <button type="button" class="role-option ${selectedRole === "teacher" ? "selected" : ""}" data-pick-role="teacher">📘 ${t("roleTeacher")}</button>
+                          <button type="button" class="role-option ${selectedRole === "student" ? "selected" : ""}" data-pick-role="student" aria-pressed="${selectedRole === "student"}"><span class="role-option-icon" aria-hidden="true">🎓</span><span class="role-option-label">${t("roleStudentParent")}</span></button>
+                          <button type="button" class="role-option ${selectedRole === "teacher" ? "selected" : ""}" data-pick-role="teacher" aria-pressed="${selectedRole === "teacher"}"><span class="role-option-icon" aria-hidden="true">📘</span><span class="role-option-label">${t("roleTeacher")}</span></button>
                         </div>
                       </div>
-                      <div class="grid-2" style="gap:12px;">
+                      <div class="auth-name-grid">
                         <div class="form-group">
                           <label class="form-label" for="a-first-name">${t("firstNameLabel")}</label>
                           <input type="text" class="form-control" id="a-first-name" placeholder="${t("firstNamePlaceholder")}" required />
@@ -2464,24 +2473,22 @@
 
                 <div class="form-group">
                   <label class="form-label" for="a-contact">${t("gmailLabel")}</label>
-                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <input type="email" class="form-control" id="a-contact" placeholder="${t("gmailPlaceholder")}" style="flex:1; min-width:190px;" required />
-                    ${isReg ? `<button type="button" class="btn btn-soft btn-sm" id="send-otp-btn">${t("sendOtpBtn")}</button>` : ""}
-                  </div>
+                  <input type="email" dir="ltr" autocomplete="email" inputmode="email" class="form-control auth-email-input" id="a-contact" placeholder="${t("gmailPlaceholder")}" required />
+                  ${isReg ? `<button type="button" class="btn btn-soft auth-send-otp-btn" id="send-otp-btn"><span aria-hidden="true">✉️</span><span>${t("sendOtpBtn")}</span></button>` : ""}
                 </div>
 
                 ${
                   isReg
                     ? `<div class="form-group">
                         <label class="form-label" for="a-otp">${t("otpLabel")}</label>
-                        <input type="text" class="form-control" id="a-otp" placeholder="${t("otpPlaceholder")}" maxlength="6" required />
+                        <input type="text" dir="ltr" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" class="form-control auth-otp-input" id="a-otp" placeholder="${t("otpPlaceholder")}" maxlength="6" required />
                       </div>`
                     : ""
                 }
 
                 <div class="form-group">
                   <label class="form-label" for="a-password">${t("passwordLabel")}</label>
-                  <input type="password" class="form-control" id="a-password" placeholder="${t("passwordPlaceholder")}" required />
+                  <input type="password" autocomplete="${isReg ? "new-password" : "current-password"}" class="form-control" id="a-password" placeholder="${t("passwordPlaceholder")}" required />
                 </div>
 
                 ${
@@ -2582,7 +2589,7 @@
                     : ""
                 }
 
-                <button type="submit" class="btn btn-primary" style="width:100%;">${isReg ? t("registerSubmitBtn") : t("loginSubmitBtn")}</button>
+                <button type="submit" class="btn btn-primary auth-submit-btn">${isReg ? t("registerSubmitBtn") : t("loginSubmitBtn")}</button>
               </form>
             </div>
           </div>

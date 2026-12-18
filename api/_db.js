@@ -40,10 +40,31 @@ export async function ensureBookingsTable(sql) {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS guardian_name TEXT DEFAULT ''`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS guardian_whatsapp TEXT DEFAULT ''`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS guardian_consent_at TIMESTAMP`,
-    `ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT DEFAULT 'free'`
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT DEFAULT 'free'`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS class_mode TEXT DEFAULT 'individual'`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS group_max INTEGER DEFAULT 1`,
+    `ALTER TABLE bookings ADD COLUMN IF NOT EXISTS commission_status TEXT DEFAULT 'free'`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_profile_id TEXT DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS price_individual INTEGER DEFAULT 1200`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS price_group INTEGER DEFAULT 700`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS group_enabled BOOLEAN DEFAULT TRUE`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS group_max INTEGER DEFAULT 8`
   ]) await sql.query(stmt);
-  await sql`CREATE UNIQUE INDEX IF NOT EXISTS bookings_teacher_slot_date_active
-    ON bookings (teacher_id, slot_id, slot_date) WHERE status != 'cancelled' AND slot_date IS NOT NULL`;
+  // Individual lessons are exclusive; group classes share a slot up to the
+  // teacher's cap (enforced atomically at insert time in api/bookings.js).
+  await sql.query(`DROP INDEX IF EXISTS bookings_teacher_slot_date_active`);
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS bookings_individual_slot_date_active
+    ON bookings (teacher_id, slot_id, slot_date) WHERE status != 'cancelled' AND slot_date IS NOT NULL AND COALESCE(class_mode,'individual')='individual'`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS booking_messages (
+      id TEXT PRIMARY KEY,
+      booking_id TEXT NOT NULL,
+      sender_user_id TEXT NOT NULL,
+      sender_role TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    )`;
+  await sql`CREATE INDEX IF NOT EXISTS booking_messages_booking_idx ON booking_messages (booking_id, created_at)`;
   await sql`
     CREATE TABLE IF NOT EXISTS payments (
       order_id TEXT PRIMARY KEY,

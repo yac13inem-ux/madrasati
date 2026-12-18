@@ -3,7 +3,7 @@
  * Enforces Admin RBAC + CSRF + required decision reason.
  */
 import crypto from "crypto";
-import { readSessionFromReq, verifyCsrf } from "../_auth.js";
+import { requireAdmin } from "../_auth.js";
 import { getSql, ensureBookingsTable } from "../_db.js";
 
 export default async function handler(req, res) {
@@ -11,13 +11,8 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const session = readSessionFromReq(req);
-  if (!session || session.user?.role !== "admin") {
-    return res.status(403).json({ error: "admin_only" });
-  }
-  if (!verifyCsrf(req, session)) {
-    return res.status(403).json({ error: "invalid_csrf" });
-  }
+  const session = requireAdmin(req, res);
+  if (!session) return;
 
   const { teacherId, action = "approved", reason = "" } = req.body || {};
   const cleanTid = String(teacherId || "").trim();

@@ -515,6 +515,7 @@
               <li><a href="#/privacy">${t("footerPrivacy")}</a></li>
               <li><a href="#/terms">${t("footerTerms")}</a></li>
               <li><a href="#/refund-policy">${t("footerRefund")}</a></li>
+              <li><a href="#/faq">${t("footerFaq")}</a></li>
               <li><a href="#/about">${t("footerContact")}</a></li>
             </ul>
           </div>
@@ -3123,6 +3124,72 @@
     });
   }
 
+
+  function renderFaq() {
+    const contentByLang = {
+      ar: {
+        title: "الأسئلة الشائعة",
+        intro: "إجابات سريعة للولي والتلميذ والأستاذ قبل التسجيل أو الحجز.",
+        items: [
+          ["كم أدفع كتلميذ؟", "الشهر الأول مجاني، ثم اشتراك 200 دج/شهر. ثمن الحصة يحدده الأستاذ ويُدفع له مباشرة."],
+          ["هل توجد حصة تجريبية؟", "عند الأساتذة المشاركين: مجانية أو بسعر رمزي، كما هو مكتوب في ملف الأستاذ."],
+          ["متى أرى رقم الأستاذ ورابط الحصة؟", "بعد تأكيد الحجز فقط؛ لا يظهران للزوار، حمايةً للطرفين وللعمولة."],
+          ["كيف أعرف أن الأستاذ موثّق؟", "شارة «موثّق ✓» تعني فحص الهوية والشهادة من المشرف قبل منحها."],
+          ["ماذا لو لم يرد الأستاذ؟", "طلب الحجز يُلغى تلقائياً بعد 24 ساعة دون رسوم."],
+          ["ماذا لو غاب الأستاذ أو ألغى؟", "لا تُحتسب الحصة ولا عمولة عليها؛ تُعاد جدولتها أو يُسترجع ثمنها وفق اتفاق الطرفين، وبمراجعة المشرف عند النزاع."],
+          ["أنا أستاذ، كم تأخذ المنصة؟", "الشهر الأول مجاني، ثم عمولة 10% فقط عند وجود تلاميذ — لا تلاميذ، لا عمولة. أنت تحدد سعر الحصة الفردية والجماعية."],
+          ["لم أجد أستاذاً في مادتي وولايتي؟", "استعمل «اطلب أستاذاً» في صفحة البحث وسنعلمك عند توفره."]
+        ]
+      },
+      fr: {
+        title: "Questions fréquentes",
+        intro: "Des réponses rapides pour les parents, les élèves et les enseignants avant l'inscription ou la réservation.",
+        items: [
+          ["Combien paie un élève ?", "Le premier mois est gratuit, puis l'abonnement est de 200 DA/mois. Le prix du cours est fixé par l'enseignant et lui est payé directement."],
+          ["Y a-t-il une séance d'essai ?", "Chez les enseignants participants : gratuite ou à prix symbolique, comme indiqué sur le profil de l'enseignant."],
+          ["Quand puis-je voir le numéro de l'enseignant et le lien du cours ?", "Uniquement après la confirmation de la réservation ; ils ne sont pas visibles par les visiteurs, pour protéger les deux parties et la commission."],
+          ["Comment savoir si un enseignant est vérifié ?", "Le badge « Vérifié ✓ » signifie que l'identité et le diplôme ont été contrôlés par l'administrateur avant son attribution."],
+          ["Que se passe-t-il si l'enseignant ne répond pas ?", "La demande de réservation est automatiquement annulée après 24 heures, sans frais."],
+          ["Que se passe-t-il si l'enseignant est absent ou annule ?", "La séance n'est pas comptée et aucune commission n'est due ; elle est reportée ou son prix est remboursé selon l'accord des parties, avec arbitrage de l'administrateur en cas de litige."],
+          ["Je suis enseignant, combien prend la plateforme ?", "Le premier mois est gratuit, puis une commission de 10 % uniquement lorsque vous avez des élèves — sans élèves, aucune commission. Vous fixez le prix des cours individuels et en groupe."],
+          ["Je n'ai pas trouvé d'enseignant dans ma matière et ma wilaya ?", "Utilisez « Demander un enseignant » sur la page de recherche et nous vous préviendrons dès qu'un enseignant sera disponible."]
+        ]
+      },
+      en: {
+        title: "Frequently Asked Questions",
+        intro: "Quick answers for parents, students, and teachers before registering or booking.",
+        items: [
+          ["How much do I pay as a student?", "The first month is free, then the subscription is 200 DZD/month. The lesson price is set by the teacher and paid directly to the teacher."],
+          ["Is there a trial lesson?", "With participating teachers: free or at a symbolic price, as stated on the teacher's profile."],
+          ["When can I see the teacher's number and lesson link?", "Only after the booking is confirmed; they are not shown to visitors, protecting both parties and the commission."],
+          ["How do I know a teacher is verified?", "The “Verified ✓” badge means the teacher's identity and degree were checked by the admin before the badge was granted."],
+          ["What if the teacher does not reply?", "The booking request is automatically cancelled after 24 hours with no charge."],
+          ["What if the teacher is absent or cancels?", "The lesson is not counted and no commission is due; it is rescheduled or its price is refunded as agreed by the parties, with admin review in a dispute."],
+          ["I am a teacher — how much does the platform take?", "The first month is free, then a 10% commission only when you have students — no students, no commission. You set the price for individual and group lessons."],
+          ["I could not find a teacher for my subject and wilaya?", "Use “Request a teacher” on the search page and we will let you know when one becomes available."]
+        ]
+      }
+    };
+    const content = contentByLang[state.lang] || contentByLang.ar;
+    document.getElementById("app").innerHTML = `
+      <section class="section">
+        <div class="container">
+          <div class="ruled-callout">
+            <h1 class="section-title">${escapeHtml(content.title)}</h1>
+            <p class="section-desc">${escapeHtml(content.intro)}</p>
+            <div class="faq-list">
+              ${content.items.map(([q, a], i) => `
+                <details class="surface-card faq-item"${i === 0 ? " open" : ""}>
+                  <summary>${escapeHtml(q)}</summary>
+                  <p class="section-desc">${escapeHtml(a)}</p>
+                </details>`).join("")}
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   /* ========================================================================
      PAGE: ABOUT & TRUST
      ======================================================================== */
@@ -3189,7 +3256,7 @@
   function renderAdBanner(){
     const slot=document.getElementById("ad-banner-slot"); if(!slot)return;
     const {path}=getRoute(); const page=path==="/"||path===""?"home":path.slice(1);
-    const publicPages=["home","search","exams","teacher","pricing","about"];
+    const publicPages=["home","search","exams","teacher","pricing","about","faq"];
     if(!state.bannersLoaded||!publicPages.includes(page)){slot.innerHTML="";return;}
     let dismissed={}; try{dismissed=JSON.parse(localStorage.getItem("madrasati_ad_dismissed")||"{}")}catch(e){}
     const activeAd=(state.banners||[]).find(a=>{const pg=String(a.pages||"all").split(",");return pg.includes("all")||pg.includes(page)});
@@ -3218,6 +3285,7 @@
     else if (path === "/terms") renderTerms();
     else if (path === "/refund-policy") renderRefundPolicy();
     else if (path === "/privacy") renderPrivacy();
+    else if (path === "/faq") renderFaq();
     else if (path === "/about") renderAbout();
     else if (path === "/" || path === "") renderHome();
     else renderNotFound();

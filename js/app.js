@@ -152,13 +152,18 @@
         if (Array.isArray(data.user.children) && data.user.children.length) {
           state.children = data.user.children;
         }
-      } else if (!state.currentUser || !String(state.currentUser.id || "").startsWith("g_")) {
+      } else {
+        // No server session = signed out; never keep a locally invented role.
         state.currentUser = null;
         state.plan = "free";
       }
       if (Array.isArray(data.customTeachers)) {
         const baseTeachers = JSON.parse(JSON.stringify(window.MADRASATI_DATA.teachers));
-        state.teachers = [...data.customTeachers, ...baseTeachers];
+        const registered = data.customTeachers.map((teacher) => {
+          const wilaya = (window.MADRASATI_DATA.wilayas || []).find((w) => w.code === Number(teacher.wilayaCode));
+          return wilaya ? { ...teacher, wilaya: { ar: wilaya.ar, fr: wilaya.fr, en: wilaya.en } } : teacher;
+        });
+        state.teachers = [...registered, ...baseTeachers.filter((teacher) => !registered.some((x) => x.id === teacher.id))];
       }
       if (Array.isArray(data.bookings) && data.user) {
         state.bookings = data.bookings.map((b) => ({
@@ -534,7 +539,7 @@
     const authHtml = state.currentUser
       ? `<span class="badge badge-verified" style="margin-inline:4px; gap:6px;">
            ${safeImgSrc(state.currentUser.photoUrl) ? `<img src="${safeImgSrc(state.currentUser.photoUrl)}" alt="" style="width:22px; height:22px; border-radius:50%; object-fit:cover;" />` : ""}
-           <span>${escapeHtml(state.currentUser.name)}</span>
+           <span>${escapeHtml(state.currentUser.name)} — ${t(state.currentUser.role === "teacher" ? "roleTeacher" : state.currentUser.role === "admin" ? "roleAdmin" : "roleStudentParent")}</span>
          </span>
          <button type="button" class="btn btn-ghost btn-sm" id="nav-logout-btn">${t("logoutBtn")}</button>`
       : `<a href="#/auth" class="btn btn-primary btn-sm ${path === "/auth" ? "active" : ""}">${t("navAuth")}</a>`;
@@ -1878,6 +1883,7 @@
               ${renderVerifiedBadge(myTeacher.verified)}
             </div>
             ${myTeacher.verified !== "verified" ? `<div class="surface-card" style="padding:12px; margin-bottom:14px; border-color:var(--accent-gold-border); background:var(--accent-gold-bg); color:var(--accent-gold-text); font-size:0.88rem; font-weight:600;">${t("teacherPendingNotice")}</div>` : ""}
+            <p style="margin:0 0 14px;"><a class="btn btn-soft btn-sm" href="#/teacher?id=${escapeHtml(myTeacher.id)}">${escapeHtml(l(myTeacher.name))}</a> <a class="btn btn-ghost btn-sm" href="#/search?q=${encodeURIComponent(l(myTeacher.name))}">${t("navSearch")}</a></p>
             <div class="photo-upload-row" style="margin-bottom:14px;">
               <div class="photo-preview-box" id="t-photo-preview">
                 ${safeImgSrc(myTeacher.photoUrl) ? `<img src="${safeImgSrc(myTeacher.photoUrl)}" alt="" class="user-avatar-img" />` : escapeHtml(l(myTeacher.initials))}
@@ -2262,17 +2268,7 @@
       </section>
     `;
 
-    app.querySelectorAll("[data-role]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextRole = btn.dataset.role === "teacher" ? "teacher" : "student";
-        state.role = nextRole;
-        if (state.currentUser && state.currentUser.role !== "admin") {
-          state.currentUser.role = nextRole;
-        }
-        saveState();
-        renderDashboard();
-      });
-    });
+    // Account role is fixed server-side at registration; no local switching.
 
     const sPhotoInput = document.getElementById("s-photo-input");
     if (sPhotoInput) {
@@ -2413,7 +2409,8 @@
         myTeacher.groupPriceDzd = Number(document.getElementById("t-group-price")?.value || 0);
         myTeacher.groupMax = Number(document.getElementById("t-group-max")?.value || 8);
         myTeacher.whatsapp = newWa;
-        await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: newWa, teacherProfileId: myTeacherId, priceIndividual: myTeacher.priceDzd, priceGroup: myTeacher.groupPriceDzd, groupEnabled: myTeacher.groupEnabled, groupMax: myTeacher.groupMax }) });
+        await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: newWa, subjects: myTeacher.subjects, priceIndividual: myTeacher.priceDzd, priceGroup: myTeacher.groupPriceDzd, groupEnabled: myTeacher.groupEnabled, groupMax: myTeacher.groupMax }) });
+        await syncFromServer();
         myTeacher.idDoc = newIdDoc;
         if (state.currentUser) state.currentUser.whatsapp = newWa;
         saveState();
@@ -2845,7 +2842,7 @@
                           <div class="form-group">
                             <label class="form-label" for="a-wilaya">${t("wilayaLabel")}</label>
                             <select class="form-control" id="a-wilaya">
-                              ${(window.MADRASATI_DATA.wilayas || []).map((w) => `<option value="${escapeHtml(w.ar)}">${w.code} — ${escapeHtml(w[state.lang] || w.ar)}</option>`).join("")}
+                              ${(window.MADRASATI_DATA.wilayas || []).map((w) => `<option value="${w.code}">${w.code} — ${escapeHtml(w[state.lang] || w.ar)}</option>`).join("")}
                             </select>
                           </div>
                           <div class="form-group">
@@ -2933,36 +2930,23 @@
       forgotBtn.addEventListener("click", () => showToast(t("resetSentMsg")));
     }
 
-    const handleGoogleCredential = (response) => {
-      try {
-        const payload = JSON.parse(atob(response.credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-        if (!payload.email || !payload.email.toLowerCase().endsWith("@gmail.com")) {
-          showToast(t("gmailOnlyMsg"));
-          return;
-        }
-        // Admin is granted only by the server after env-credential login;
-        // a client-decoded Google profile must never elevate privileges.
-        const effectiveRole = selectedRole === "teacher" ? "teacher" : "student";
-        state.currentUser = {
-          id: "g_" + payload.sub,
-          name: payload.name || payload.email.split("@")[0],
-          email: payload.email,
-          role: effectiveRole,
-          whatsapp: "",
-          photoUrl: payload.picture || "",
-          plan: "free",
-          monthlyBookingsUsed: 0,
-          monthlyBookingLimit: 2
-        };
-        state.role = effectiveRole;
-        saveState();
-        showToast(t("welcomeUserMsg"));
-        const target = state.pendingBookingRedirect || "#/dashboard";
-        state.pendingBookingRedirect = null;
-        navigate(target);
-      } catch (err) {
-        showToast(t("wrongCredentialsMsg"));
-      }
+    const handleGoogleCredential = async (response) => {
+      // Server verifies Google and returns the account's fixed role; the
+      // role selected here only applies when the account is first created.
+      const res = await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({
+        action: "google_auth", credential: response.credential, role: selectedRole,
+        wilayaCode: Number(document.getElementById("a-wilaya")?.value || 16),
+        subjectId: document.getElementById("a-subject")?.value || "math",
+        levels: Array.from(document.querySelectorAll(".a-level-chk:checked")).map((el) => el.value),
+        priceDzd: Number(document.getElementById("a-price")?.value || 1200),
+        diploma: document.getElementById("a-diploma")?.value.trim() || ""
+      }) });
+      if (!res.ok) { showToast(t("wrongCredentialsMsg")); return; }
+      await syncFromServer();
+      showToast(t("welcomeUserMsg"));
+      const target = state.pendingBookingRedirect || "#/dashboard";
+      state.pendingBookingRedirect = null;
+      navigate(target);
     };
 
     const clientId = window.MADRASATI_GOOGLE_CLIENT_ID || "";
@@ -3105,13 +3089,23 @@
             guardianConsent: document.getElementById("a-guardian-consent")?.checked || false,
             photoUrl,
             idHash,
-            wilaya: document.getElementById("a-wilaya")?.value.trim() || "الجزائر العاصمة",
+            wilayaCode: Number(document.getElementById("a-wilaya")?.value || 16),
             subjectId: document.getElementById("a-subject")?.value || "math",
+            levels: Array.from(document.querySelectorAll(".a-level-chk:checked")).map((el) => el.value),
+            diploma: document.getElementById("a-diploma")?.value.trim() || "",
             priceDzd: Number(document.getElementById("a-price")?.value || 1200)
           })
         });
         if (!res.ok) {
-          showToast(res.data.error === "invalid_otp" ? t("invalidOtpMsg") : (res.data.error || t("wrongCredentialsMsg")));
+          if (res.data.error === "email_exists") {
+            showToast(`${t("emailExistsMsg")} ${t(res.data.existingRole === "teacher" ? "roleTeacher" : "roleStudentParent")}`);
+            state.authMode = "login";
+            renderAuth();
+            const emailInput = document.getElementById("a-contact");
+            if (emailInput) emailInput.value = contact;
+          } else {
+            showToast(res.data.error === "invalid_otp" ? t("invalidOtpMsg") : (res.data.error || t("wrongCredentialsMsg")));
+          }
           return;
         }
         state.pendingAuthPhoto = null;

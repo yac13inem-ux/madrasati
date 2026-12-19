@@ -257,8 +257,23 @@
     return window.MADRASATI_DATA.levels.find((lItem) => lItem.id === id) || { ar: id, fr: id, en: id };
   }
 
+  function findTeacher(id) {
+    return id ? state.teachers.find((tr) => tr.id === id) || null : null;
+  }
   function getTeacher(id) {
-    return state.teachers.find((tr) => tr.id === id) || state.teachers[0];
+    return findTeacher(id) || state.teachers[0];
+  }
+  // Honest stats: only written reviews actually present are counted/shown.
+  // Seed ratingAvg/reviewCount/bookingsCount are never presented as facts.
+  function teacherReviewStats(teacher) {
+    const written = (state.reviews || []).filter((r) => r.teacherId === teacher.id);
+    const count = written.length;
+    const avg = count ? written.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / count : null;
+    return { count, avg };
+  }
+  function teacherRatingText(teacher) {
+    const { count, avg } = teacherReviewStats(teacher);
+    return count ? `★ ${avg.toFixed(1)} (${count})` : `★ ${t("noReviewsYet")}`;
   }
 
   function teacherWilayaCode(teacher) {
@@ -496,8 +511,9 @@
   function getWeightedScore(teacher) {
     const m = 10;
     const C = 4.3;
-    const v = teacher.reviewCount || 0;
-    const R = teacher.ratingAvg || 0;
+    const stats = teacherReviewStats(teacher);
+    const v = stats.count;
+    const R = stats.avg || 0;
     return (v / (v + m)) * R + (m / (v + m)) * C;
   }
 
@@ -674,7 +690,7 @@
                 </div>
               </div>
               <div class="teacher-meta">
-                <span>★ ${teacher.ratingAvg.toFixed(1)} (${teacher.reviewCount})</span>
+                <span>${teacherRatingText(teacher)}</span>
                 <span>•</span>
                 <span>${escapeHtml(l(teacher.wilaya))}</span>
               </div>
@@ -713,7 +729,7 @@
       .join("");
 
     const sortedTeachers = [...state.teachers].sort((a, b) => {
-      if (state.topSort === "bookings") return b.bookingsCount - a.bookingsCount;
+      if (state.topSort === "reviews") return teacherReviewStats(b).count - teacherReviewStats(a).count || getWeightedScore(b) - getWeightedScore(a);
       if (state.topSort === "newest") return b.createdAt.localeCompare(a.createdAt);
       return getWeightedScore(b) - getWeightedScore(a);
     });
@@ -849,7 +865,7 @@
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <button class="btn btn-sm ${state.topSort === "rating" ? "btn-primary" : "btn-secondary"}" data-sort="rating">${t("sortTopRated")}</button>
-              <button class="btn btn-sm ${state.topSort === "bookings" ? "btn-primary" : "btn-secondary"}" data-sort="bookings">${t("sortMostBooked")}</button>
+              <button class="btn btn-sm ${state.topSort === "reviews" ? "btn-primary" : "btn-secondary"}" data-sort="reviews">${t("sortReviews")}</button>
               <button class="btn btn-sm ${state.topSort === "newest" ? "btn-primary" : "btn-secondary"}" data-sort="newest">${t("sortNewest")}</button>
             </div>
           </div>
@@ -1040,11 +1056,11 @@
     return normalizeName(query).split(/\s+/).every((word) => hay.includes(word));
   }
   function sortTeachers(list, sort) {
-    const byRating = (a, b) => (b.ratingAvg || 0) - (a.ratingAvg || 0) || (b.reviewCount || 0) - (a.reviewCount || 0);
+    const byRating = (a, b) => getWeightedScore(b) - getWeightedScore(a) || teacherReviewStats(b).count - teacherReviewStats(a).count;
     return [...list].sort((a, b) =>
       sort === "priceAsc" ? (a.priceDzd || 0) - (b.priceDzd || 0) || byRating(a, b)
       : sort === "priceDesc" ? (b.priceDzd || 0) - (a.priceDzd || 0) || byRating(a, b)
-      : sort === "reviews" ? (b.reviewCount || 0) - (a.reviewCount || 0) || byRating(a, b)
+      : sort === "reviews" ? teacherReviewStats(b).count - teacherReviewStats(a).count || byRating(a, b)
       : byRating(a, b));
   }
 
@@ -1263,12 +1279,13 @@
      PAGE: TEACHER PROFILE & BOOKING
      ======================================================================== */
   function renderTeacherProfile(id) {
-    const teacher = getTeacher(id);
+    const teacher = findTeacher(id);
+    if (!teacher) { renderNotFound(); return; }
     const primarySubj = teacher.subjects[0] || "math";
     const teacherReviews = state.reviews.filter((r) => r.teacherId === teacher.id);
     // One count everywhere: the headline total and the reviews heading agree,
     // even when only some reviews are written out below.
-    const displayReviewCount = Math.max(teacher.reviewCount || 0, teacherReviews.length);
+    const displayReviewCount = teacherReviews.length;
     const certs = l(teacher.certificates) || [];
     state.selectedSlotId = null;
     state.selectedSlotIds = [];
@@ -1302,7 +1319,7 @@
                     ${renderVerifiedBadge(teacher.verified)}
                   </div>
                   <div class="teacher-meta" style="margin-top:6px;">
-                    <span>★ ${teacher.ratingAvg.toFixed(1)} (${displayReviewCount})</span>
+                    <span>${teacherRatingText(teacher)}</span>
                     <span>•</span>
                     <span>${l(teacher.wilaya)}</span>
                     <span>•</span>
@@ -1324,7 +1341,7 @@
               </ul>
 
               <h3 style="margin-bottom:10px;">${t("reviewsTitle")} (${displayReviewCount})</h3>
-              ${teacherReviews.length && teacherReviews.length < displayReviewCount ? `<p class="section-desc" style="margin:-4px 0 12px;">${t("reviewsShowing")} ${teacherReviews.length} ${t("reviewsOf")} ${displayReviewCount}</p>` : ""}
+
               ${
                 teacherReviews.length === 0
                   ? `<p class="section-desc">—</p>`
@@ -1365,7 +1382,9 @@
                       (b) => b.teacherId === teacher.id && b.slotId === slot.id && b.status !== "cancelled"
                     );
                     const isSelected = state.selectedSlotIds.includes(slot.id);
-                    return `<button type="button" class="slot-btn${isSelected ? " selected" : ""}" aria-pressed="${isSelected ? "true" : "false"}" data-slot-id="${slot.id}" ${isTaken ? "disabled style='opacity:0.55; cursor:not-allowed;'" : ""}>${escapeHtml(l(slot))}${isTaken ? ` (${t("slotBookedLabel")})` : ""}</button>`;
+                    const slotDate = nextSlotDate(teacher, slot.id);
+                    const dateLabel = slotDate ? formatSlotDate(slotDate) : l(slot);
+                    return `<button type="button" class="slot-btn${isSelected ? " selected" : ""}" aria-pressed="${isSelected ? "true" : "false"}" data-slot-id="${slot.id}" ${isTaken ? "disabled style='opacity:0.55; cursor:not-allowed;'" : ""}><span>${escapeHtml(l(slot))}</span><small class="slot-date">${escapeHtml(dateLabel)}</small>${isTaken ? ` (${t("slotBookedLabel")})` : ""}</button>`;
                   })
                   .join("")}
               </div>
@@ -2937,14 +2956,16 @@
 
                 ${
                   isReg
-                    ? `<div class="form-group" style="flex-direction:row; align-items:flex-start; gap:8px; margin-bottom:16px;">
-                        <input type="checkbox" id="a-accept-policies" style="width:20px; height:20px; margin-top:2px;" required />
-                        <label for="a-accept-policies" style="font-size:0.86rem; color:var(--text-secondary); cursor:pointer;">
-                          ${t("acceptPoliciesLabel")}
-                          <a href="#/terms" style="color:var(--blue-primary); text-decoration:underline;">${t("footerTerms")}</a>،
-                          <a href="#/refund-policy" style="color:var(--blue-primary); text-decoration:underline;">${t("footerRefund")}</a>،
-                          <a href="#/privacy" style="color:var(--blue-primary); text-decoration:underline;">${t("footerPrivacy")}</a>
-                        </label>
+                    ? `<div class="form-group auth-accept-row">
+                        <input type="checkbox" id="a-accept-policies" required />
+                        <span class="auth-accept-copy">
+                          <label for="a-accept-policies">${t("acceptPoliciesLabel")}</label>
+                          <span class="auth-accept-links">
+                            <a href="#/terms">${t("footerTerms")}</a>،
+                            <a href="#/refund-policy">${t("footerRefund")}</a>،
+                            <a href="#/privacy">${t("footerPrivacy")}</a>
+                          </span>
+                        </span>
                       </div>`
                     : ""
                 }
@@ -3484,12 +3505,18 @@
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <a href="#/auth?role=teacher" class="btn btn-primary">${escapeHtml(c.cta)}</a>
-          <a href="${waShareLink(c.shareText)}" target="_blank" rel="noopener" class="btn whatsapp-btn">${escapeHtml(c.share)}</a>
+          <a href="${waShareLink(c.shareText)}" target="_blank" rel="noopener noreferrer" class="btn whatsapp-btn">${escapeHtml(c.share)} ↗</a>
         </div>
       </div></section>`;
+    const clampCalc = (el, min, max) => {
+      const raw = Number(el.value);
+      const value = Number.isFinite(raw) ? Math.min(max, Math.max(min, raw)) : min;
+      if (String(value) !== el.value) el.value = value;
+      return value;
+    };
     const updateCalc = () => {
-      const price = Math.max(0, Number(document.getElementById("teach-calc-price").value) || 0);
-      const lessons = Math.max(0, Number(document.getElementById("teach-calc-lessons").value) || 0);
+      const price = clampCalc(document.getElementById("teach-calc-price"), 100, 10000);
+      const lessons = clampCalc(document.getElementById("teach-calc-lessons"), 1, 60);
       const gross = price * lessons * 4;
       document.getElementById("teach-calc-gross").textContent = gross.toLocaleString() + " " + t("currency");
       document.getElementById("teach-calc-net").textContent = Math.round(gross * 0.9).toLocaleString() + " " + t("currency");
@@ -3512,6 +3539,7 @@
         openArchive: "افتح الأرشيف", findTeacher: "ابحث عن أستاذ للمادة",
         methodTitle: "طريقة مراجعة بالمواضيع السابقة",
         method: ["حلّ الموضوع كاملاً بمؤقّت مدة الامتحان الرسمية دون النظر للحل.", "صحّح ورقتك بسلم التنقيط ودوّن أخطاءك حسب الدرس.", "راجع الدروس التي أخطأت فيها، ثم أعد موضوعاً آخر بعد أيام.", "اطلب من أستاذك في مدرستي تصحيح موضوعك وشرح نقاط ضعفك."],
+        externalLink: "رابط خارجي يفتح موقعاً آخر",
         disclaimer: "مدرستي لا تستضيف هذه الملفات؛ تأكد دائماً أن الموضوع كامل ومعه سلم التنقيط، والمواضيع المقترحة ليست مواضيع رسمية."
       },
       fr: {
@@ -3522,6 +3550,7 @@
         openArchive: "Ouvrir l'archive", findTeacher: "Trouver un enseignant de la matière",
         methodTitle: "Méthode de révision par les sujets précédents",
         method: ["Traitez le sujet entier avec un chronomètre de la durée officielle, sans regarder le corrigé.", "Corrigez votre copie avec le barème et notez vos erreurs par chapitre.", "Revoyez les chapitres où vous avez fauté, puis refaites un autre sujet quelques jours plus tard.", "Demandez à votre enseignant Madrasati de corriger votre sujet et d'expliquer vos points faibles."],
+        externalLink: "lien externe vers un autre site",
         disclaimer: "Madrasati n'héberge pas ces fichiers ; vérifiez toujours que le sujet est complet avec son barème, et les sujets proposés ne sont pas des sujets officiels."
       },
       en: {
@@ -3532,6 +3561,7 @@
         openArchive: "Open the archive", findTeacher: "Find a subject teacher",
         methodTitle: "How to revise with past papers",
         method: ["Solve the whole paper timed to the official exam duration, without looking at the solution.", "Mark your paper with the marking scheme and log your mistakes by chapter.", "Revise the chapters you got wrong, then redo another paper a few days later.", "Ask your Madrasati teacher to mark your paper and explain your weak points."],
+        externalLink: "external link to another site",
         disclaimer: "Madrasati does not host these files; always check the paper is complete with its marking scheme, and proposed/mock papers are not official papers."
       }
     };
@@ -3545,10 +3575,10 @@
         <div class="section-header"><h1 class="section-title">${escapeHtml(c.title)}</h1><p class="section-desc">${escapeHtml(c.intro)}</p></div>
         <div class="grid-2" style="margin-bottom:24px;">
           <div class="surface-card"><h3 style="margin-top:0;">${escapeHtml(c.bacTitle)}</h3><p class="section-desc">${escapeHtml(c.bacDesc)}</p>
-            <p><a class="btn btn-primary btn-sm" href="https://ostadna.com/sujets-bac-pdf/" target="_blank" rel="noopener">${escapeHtml(c.openArchive)} — BAC</a></p>
+            <p><a class="btn btn-primary btn-sm" href="https://ostadna.com/sujets-bac-pdf/" target="_blank" rel="noopener noreferrer">${escapeHtml(c.openArchive)} ↗ <small>(${escapeHtml(c.externalLink)})</small> — BAC</a></p>
             <p class="section-desc">${escapeHtml(c.findTeacher)}:</p><div style="display:flex;flex-wrap:wrap;gap:6px;">${subjectLinks("bac")}</div></div>
           <div class="surface-card"><h3 style="margin-top:0;">${escapeHtml(c.bemTitle)}</h3><p class="section-desc">${escapeHtml(c.bemDesc)}</p>
-            <p><a class="btn btn-primary btn-sm" href="https://ostadna.com/sujets-bem-pdf/" target="_blank" rel="noopener">${escapeHtml(c.openArchive)} — BEM</a></p>
+            <p><a class="btn btn-primary btn-sm" href="https://ostadna.com/sujets-bem-pdf/" target="_blank" rel="noopener noreferrer">${escapeHtml(c.openArchive)} ↗ <small>(${escapeHtml(c.externalLink)})</small> — BEM</a></p>
             <p class="section-desc">${escapeHtml(c.findTeacher)}:</p><div style="display:flex;flex-wrap:wrap;gap:6px;">${subjectLinks("middle", bemSubjects)}</div></div>
         </div>
         <div class="surface-card" style="margin-bottom:24px;"><h3 style="margin-top:0;">${escapeHtml(c.methodTitle)}</h3>
@@ -3715,7 +3745,7 @@
     };
     const descriptions = { "/exams": "examsDesc", "/pricing": canSeeTeacherPaymentDetails() ? "teacherPricingDesc" : "pricingDesc" };
     let label = titles[path] ? t(titles[path]) : "";
-    if (path === "/teacher") label = l(getTeacher(params.get("id")).name);
+    if (path === "/teacher") { const tr = findTeacher(params.get("id")); label = tr ? l(tr.name) : t("notFoundTitle"); }
     else if (!label && path !== "/" && path !== "") label = t("notFoundTitle");
     document.title = label ? `${label} | ${t("brandName")}` : t("pageTitle");
     const meta = document.querySelector('meta[name="description"]');

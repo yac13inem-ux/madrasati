@@ -1442,3 +1442,12 @@ html[dir="ltr"] .ruled-callout {
 .ad-banner .ad-cta{flex:none;padding:6px 12px;border-radius:999px;background:var(--accent-gold,#c9a227);color:#1d2433;font-weight:700;white-space:nowrap}
 @media(max-width:640px){.ad-banner .ad-cta{padding:5px 9px;font-size:.85rem}}
 @media(max-width:640px){.ad-banner{margin-inline:10px}.ad-banner img{display:none}}
+
+/* Search: sort row, empty state, teacher request */
+.search-results-head { display:flex; justify-content:space-between; align-items:end; gap:14px; flex-wrap:wrap; margin-bottom:18px; }
+.search-sort { min-width:210px; margin:0; }
+.empty-search { margin-bottom:20px; }
+.teacher-request-form { display:grid; gap:12px; margin-top:18px; padding-top:16px; border-top:1px dashed var(--border); }
+.teacher-request-form h3 { margin:0; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+@media (max-width:640px){ .search-sort{width:100%;} }

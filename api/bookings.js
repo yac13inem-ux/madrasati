@@ -115,7 +115,7 @@ export default async function handler(req, res) {
       if (String(e?.message || "").includes("bookings_individual_slot_date_active")) return res.status(409).json({ error: "slot_taken" });
       throw e;
     }
-    return res.status(201).json({ ok: true, bookingId: bid, status: "requested", sessionType: type, classMode: mode, priceDzd: finalPrice, commissionDzd: commission });
+    return res.status(201).json({ ok: true, bookingId: bid, status: "requested", sessionType: type, classMode: mode, priceDzd: finalPrice });
   } catch (err) {
     return res.status(500).json({ error: "booking_error" });
   }

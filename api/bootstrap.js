@@ -223,12 +223,17 @@ export default async function handler(req, res) {
       };
     }
 
+    // Teacher commission details are private to teachers/admin: strip them
+    // from a student's own booking rows before they leave the server.
+    const visibleBookings = (isAdmin || session?.user?.role === "teacher")
+      ? rows
+      : rows.map(({ commission_dzd, commission_status, ...rest }) => rest);
     return res.status(200).json({
       cloudDb: true,
       user: session ? session.user : null,
       csrfToken: session ? session.csrfToken : null,
       customTeachers,
-      bookings: rows,
+      bookings: visibleBookings,
       messages,
       commissionBalanceDzd,
       disputes,

@@ -1477,3 +1477,7 @@ html[dir="ltr"] .ruled-callout {
   outline-offset: -3px;
 }
 .faq-item p { margin: 0; padding: 0 20px 18px; }
+
+/* Parent progress rows */
+.progress-row { display: flex; align-items: center; gap: 12px; }
+.progress-row > span { min-width: 140px; font-size: 0.9rem; }

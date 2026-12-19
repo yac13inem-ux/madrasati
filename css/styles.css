@@ -1451,3 +1451,29 @@ html[dir="ltr"] .ruled-callout {
 .teacher-request-form h3 { margin:0; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 @media (max-width:640px){ .search-sort{width:100%;} }
+
+
+/* FAQ */
+.faq-list { display: grid; gap: 12px; margin-top: 20px; }
+.faq-item { padding: 0; overflow: hidden; }
+.faq-item summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 18px 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item summary::after {
+  content: "+";
+  float: inline-end;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--blue-primary, #2563eb);
+}
+.faq-item[open] summary::after { content: "−"; }
+.faq-item summary:focus-visible {
+  outline: 3px solid var(--blue-primary, #2563eb);
+  outline-offset: -3px;
+}
+.faq-item p { margin: 0; padding: 0 20px 18px; }

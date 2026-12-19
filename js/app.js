@@ -270,12 +270,23 @@
     return l(child);
   }
 
-  function formatWaLink(rawPhone) {
+  function formatWaLink(rawPhone, text) {
     if (!rawPhone) return "";
-    let digits = rawPhone.replace(/\D/g, "");
+    let digits = String(rawPhone).replace(/\D/g, "");
     if (digits.startsWith("0")) digits = "213" + digits.slice(1);
     else if (!digits.startsWith("213")) digits = "213" + digits;
-    return `https://wa.me/${digits}`;
+    return `https://wa.me/${digits}` + (text ? `?text=${encodeURIComponent(text)}` : "");
+  }
+  // Free wa.me share/notification links (no paid WhatsApp API): the user
+  // picks the recipient in WhatsApp and sends the prefilled message.
+  function waShareLink(text) {
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+  }
+  function bookingWaText(b, teacher) {
+    return t("waReminderText")
+      .replace("{subject}", getSubject(b.subjectId)[state.lang])
+      .replace("{teacher}", l(teacher.name))
+      .replace("{slot}", b.slotDate || getSlotLabel(teacher, b.slotId));
   }
 
   function teacherPricing(teacher) {
@@ -508,6 +519,8 @@
       { href: "#/search", key: "navSearch", match: "/search" },
       { href: "#/exams", key: "navExams", match: "/exams" },
       { href: "#/pricing", key: "navPricing", match: "/pricing" },
+      { href: "#/resources", key: "navResources", match: "/resources" },
+      { href: "#/teach", key: "navTeach", match: "/teach" },
       { href: "#/dashboard", key: "navDashboard", match: "/dashboard" },
       { href: "#/about", key: "navAbout", match: "/about" }
     ];
@@ -560,6 +573,8 @@
               <li><a href="#/search">${t("navSearch")}</a></li>
               <li><a href="/cours">BAC / BEM</a></li>
               <li><a href="#/pricing">${t("navPricing")}</a></li>
+              <li><a href="#/resources">${t("navResources")}</a></li>
+              <li><a href="#/teach">${t("navTeach")}</a></li>
               <li><a href="#/dashboard">${t("navDashboard")}</a></li>
             </ul>
           </div>
@@ -696,7 +711,7 @@
 
             <div class="hero-ctas">
               <a href="#/search" class="btn btn-secondary">${t("ctaFindTeacher")}</a>
-              <a href="#/auth" class="btn btn-ghost">${t("ctaJoinTeacher")}</a>
+              <a href="#/teach" class="btn btn-ghost">${t("ctaJoinTeacher")}</a>
             </div>
           </div>
 
@@ -912,6 +927,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px"><a class="btn ${exam === "bac" ? "btn-primary" : "btn-soft"} btn-sm" href="#/exams?exam=bac">${t("examBac")}</a><a class="btn ${exam === "middle" ? "btn-primary" : "btn-soft"} btn-sm" href="#/exams?exam=bem">${t("examBem")}</a></div>
       <div class="surface-card" style="margin-bottom:18px"><label class="form-label" for="exam-wilaya">${t("filterWilaya")}</label>
       <select class="form-control" id="exam-wilaya"><option value="">${t("allOption")}</option>${window.MADRASATI_DATA.wilayas.map((w) => `<option value="${w.code}">${w.code} — ${escapeHtml(w[state.lang] || w.ar)}</option>`).join("")}</select></div>
+      <p style="margin-bottom:18px"><a class="btn btn-soft btn-sm" href="#/resources">${t("navResources")} — BAC / BEM</a></p>
       <div class="subjects-grid">${examSubjects.map((sub) => `<a class="surface-card exam-subject-link" data-subject="${sub.id}" href="#/search?level=${exam}&subject=${sub.id}" style="text-decoration:none"><strong>${escapeHtml(sub.symbol)} ${escapeHtml(sub[state.lang])}</strong><div class="section-desc">${t("browseTeachers")} — ${exam === "bac" ? "BAC" : "BEM"}</div><div class="section-desc"><span class="badge badge-neutral" data-teacher-count="${sub.id}"></span></div></a>`).join("")}</div>
     </div></section>`;
     const updateExamCounts = (wilaya) => {
@@ -1801,6 +1817,7 @@
           </div>
         </div>
 
+        ${parentProgressHtml()}
         <div class="surface-card">
           <h2 style="margin-top:0;">${t("mySessions")}</h2>
           <div class="tabs">
@@ -1834,7 +1851,8 @@
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                   ${safeMeet && b.status === "paid" ? `<a href="${safeMeet}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t("joinMeeting")}</a>` : ""}
-                  ${["paid","completed"].includes(b.status) && b.teacherWhatsapp ? `<a href="${formatWaLink(b.teacherWhatsapp)}" target="_blank" rel="noopener" class="btn whatsapp-btn btn-sm">${t("whatsappContactBtn")}</a>` : ""}
+                  ${["paid","completed"].includes(b.status) && b.teacherWhatsapp ? `<a href="${formatWaLink(b.teacherWhatsapp, bookingWaText(b, tr))}" target="_blank" rel="noopener" class="btn whatsapp-btn btn-sm">${t("whatsappContactBtn")}</a>` : ""}
+                  ${b.status === "paid" && b.teacherWhatsapp ? `<a href="${formatWaLink(b.teacherWhatsapp, bookingWaText(b, tr))}" target="_blank" rel="noopener" class="btn btn-soft btn-sm">${t("whatsappReminderBtn")}</a>` : ""}
                   ${b.status !== "completed" && b.status !== "cancelled" ? `<button class="btn btn-secondary btn-sm" data-cancel-booking="${escapeHtml(b.id)}">${t("cancelBookingBtn")}</button>` : ""}
                   ${b.status === "completed" && !b.reviewRating ? `<span style="display:flex;gap:6px;flex-wrap:wrap"><select class="form-control" id="rate-${escapeHtml(b.id)}" style="width:auto"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select><input class="form-control" id="review-${escapeHtml(b.id)}" placeholder="${t("reviewCommentLabel")}" style="width:180px" /><button class="btn btn-soft btn-sm" data-rate="${escapeHtml(b.id)}">${t("reviewSubmitBtn")}</button></span>` : ""}
                   ${b.complaintStatus !== "open" && b.status !== "cancelled" ? `<span style="display:flex;gap:6px;flex-wrap:wrap"><input class="form-control" id="complaint-${escapeHtml(b.id)}" placeholder="${t("complaintReasonLabel")}" style="width:180px" /><button class="btn btn-danger btn-sm" data-dispute="${escapeHtml(b.id)}">${t("complaintSubmitBtn")}</button></span>` : ""}
@@ -2684,6 +2702,7 @@
      ======================================================================== */
   function renderAuth() {
     const app = document.getElementById("app");
+    if (getRoute().params.get("role") === "teacher") state.authSelectedRole = "teacher";
     const isReg = state.authMode === "register";
     const selectedRole = state.authSelectedRole || "student";
 
@@ -3296,6 +3315,202 @@
     `;
   }
 
+
+  /* ========================================================================
+     PAGE: TEACH WITH US (teacher recruitment)
+     ======================================================================== */
+  function renderTeach() {
+    const contentByLang = {
+      ar: {
+        title: "درّس مع مدرستي",
+        intro: "انضم إلى أساتذة مدرستي ودرّس عن بُعد تلاميذ من كل الولايات الـ58، دون تنقّل ودون كراء قاعة.",
+        benefits: [
+          ["شهر أول مجاني", "لا عمولة في شهرك الأول، ثم 10% فقط عند وجود تلاميذ — لا تلاميذ، لا عمولة."],
+          ["أنت تحدد سعرك", "سعر الحصة الفردية وسعر القسم الجماعي (2–30 تلميذاً) بيدك، والتلميذ يدفعك مباشرة."],
+          ["تواصل محمي", "رقمك ورابط الحصة لا يظهران إلا بعد تأكيد الحجز، والمراسلة الداخلية تفتح بعد التأكيد."],
+          ["شارة موثّق ✓", "فحص الهوية والشهادة من المشرف يمنحك ثقة الأولياء ويبرز ملفك في البحث."]
+        ],
+        stepsTitle: "كيف تبدأ؟",
+        steps: ["أنشئ حساب أستاذ ببريد Gmail.", "أكمل ملفك: المادة، المستوى، الولاية، السعر والمواعيد.", "ارفع الهوية والشهادة للتحقق (لا تُنشر).", "استقبل طلبات الحجز وأكّدها من لوحتك."],
+        calcTitle: "حاسبة دخل تقديرية",
+        calcPrice: "سعر الحصة (دج)", calcLessons: "حصص في الأسبوع",
+        calcGross: "الدخل الشهري قبل العمولة", calcNet: "صافيك بعد عمولة 10%",
+        calcNote: "تقدير تقريبي (4 أسابيع)؛ الشهر الأول دون عمولة، والدخل الفعلي حسب حجوزاتك.",
+        cta: "أنشئ حساب أستاذ", share: "شارك مع أستاذ عبر واتساب",
+        shareText: "أستاذ؟ درّس عن بُعد مع مدرستي: شهر أول مجاني، عمولة 10% فقط عند وجود تلاميذ، وأنت تحدد سعرك. سجّل من هنا: https://madrasati-dz.vercel.app/#/teach"
+      },
+      fr: {
+        title: "Enseignez avec Madrasati",
+        intro: "Rejoignez les enseignants de Madrasati et enseignez à distance à des élèves des 58 wilayas, sans déplacement ni location de salle.",
+        benefits: [
+          ["Premier mois gratuit", "Aucune commission le premier mois, puis 10 % seulement si vous avez des élèves — sans élèves, aucune commission."],
+          ["Vous fixez votre prix", "Prix du cours individuel et du cours en groupe (2–30 élèves) entre vos mains ; l'élève vous paie directement."],
+          ["Contact protégé", "Votre numéro et le lien du cours n'apparaissent qu'après confirmation ; la messagerie interne s'ouvre après confirmation."],
+          ["Badge Vérifié ✓", "Le contrôle de l'identité et du diplôme par l'administrateur vous donne la confiance des parents et met votre profil en avant."]
+        ],
+        stepsTitle: "Comment commencer ?",
+        steps: ["Créez un compte enseignant avec un Gmail.", "Complétez votre profil : matière, niveau, wilaya, prix et horaires.", "Envoyez identité et diplôme pour vérification (jamais publiés).", "Recevez les demandes et confirmez-les depuis votre tableau de bord."],
+        calcTitle: "Estimateur de revenu",
+        calcPrice: "Prix du cours (DA)", calcLessons: "Cours par semaine",
+        calcGross: "Revenu mensuel avant commission", calcNet: "Votre net après 10 % de commission",
+        calcNote: "Estimation approximative (4 semaines) ; premier mois sans commission, revenu réel selon vos réservations.",
+        cta: "Créer un compte enseignant", share: "Partager à un enseignant sur WhatsApp",
+        shareText: "Enseignant ? Enseignez à distance avec Madrasati : premier mois gratuit, 10 % de commission seulement si vous avez des élèves, et vous fixez votre prix. Inscription : https://madrasati-dz.vercel.app/#/teach"
+      },
+      en: {
+        title: "Teach with Madrasati",
+        intro: "Join Madrasati's teachers and teach students from all 58 wilayas remotely, with no travel and no classroom rent.",
+        benefits: [
+          ["First month free", "No commission in your first month, then 10% only when you have students — no students, no commission."],
+          ["You set your price", "Individual and group (2–30 students) lesson prices are yours; the student pays you directly."],
+          ["Protected contact", "Your number and lesson link appear only after booking confirmation, and internal messaging opens after confirmation."],
+          ["Verified ✓ badge", "Admin ID and diploma checks earn parents' trust and highlight your profile in search."]
+        ],
+        stepsTitle: "How to start",
+        steps: ["Create a teacher account with Gmail.", "Complete your profile: subject, level, wilaya, price and availability.", "Upload ID and diploma for verification (never published).", "Receive booking requests and confirm them from your dashboard."],
+        calcTitle: "Earnings estimator",
+        calcPrice: "Lesson price (DZD)", calcLessons: "Lessons per week",
+        calcGross: "Monthly income before commission", calcNet: "Your net after 10% commission",
+        calcNote: "Rough estimate (4 weeks); first month commission-free, actual income depends on your bookings.",
+        cta: "Create a teacher account", share: "Share with a teacher on WhatsApp",
+        shareText: "Teacher? Teach remotely with Madrasati: first month free, 10% commission only when you have students, and you set your price. Register here: https://madrasati-dz.vercel.app/#/teach"
+      }
+    };
+    const c = contentByLang[state.lang] || contentByLang.ar;
+    document.getElementById("app").innerHTML = `
+      <section class="section"><div class="container">
+        <div class="section-header"><h1 class="section-title">${escapeHtml(c.title)}</h1><p class="section-desc">${escapeHtml(c.intro)}</p></div>
+        <div class="grid-2" style="margin-bottom:24px;">
+          ${c.benefits.map(([h, b]) => `<div class="surface-card"><h3 style="margin-top:0;">${escapeHtml(h)}</h3><p class="section-desc">${escapeHtml(b)}</p></div>`).join("")}
+        </div>
+        <div class="grid-2" style="margin-bottom:24px;">
+          <div class="surface-card"><h3 style="margin-top:0;">${escapeHtml(c.stepsTitle)}</h3>
+            <ol style="display:grid;gap:8px;padding-inline-start:20px;">${c.steps.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ol></div>
+          <div class="surface-card"><h3 style="margin-top:0;">${escapeHtml(c.calcTitle)}</h3>
+            <div class="form-group"><label class="form-label" for="teach-calc-price">${escapeHtml(c.calcPrice)}</label>
+            <input type="number" class="form-control" id="teach-calc-price" value="1200" min="100" max="10000" step="50" /></div>
+            <div class="form-group"><label class="form-label" for="teach-calc-lessons">${escapeHtml(c.calcLessons)}</label>
+            <input type="number" class="form-control" id="teach-calc-lessons" value="6" min="1" max="60" /></div>
+            <p class="section-desc">${escapeHtml(c.calcGross)}: <strong id="teach-calc-gross"></strong></p>
+            <p class="section-desc">${escapeHtml(c.calcNet)}: <strong id="teach-calc-net"></strong></p>
+            <p class="section-desc" style="font-size:0.84rem;">${escapeHtml(c.calcNote)}</p></div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <a href="#/auth?role=teacher" class="btn btn-primary">${escapeHtml(c.cta)}</a>
+          <a href="${waShareLink(c.shareText)}" target="_blank" rel="noopener" class="btn whatsapp-btn">${escapeHtml(c.share)}</a>
+        </div>
+      </div></section>`;
+    const updateCalc = () => {
+      const price = Math.max(0, Number(document.getElementById("teach-calc-price").value) || 0);
+      const lessons = Math.max(0, Number(document.getElementById("teach-calc-lessons").value) || 0);
+      const gross = price * lessons * 4;
+      document.getElementById("teach-calc-gross").textContent = gross.toLocaleString() + " " + t("currency");
+      document.getElementById("teach-calc-net").textContent = Math.round(gross * 0.9).toLocaleString() + " " + t("currency");
+    };
+    document.getElementById("teach-calc-price").addEventListener("input", updateCalc);
+    document.getElementById("teach-calc-lessons").addEventListener("input", updateCalc);
+    updateCalc();
+  }
+
+  /* ========================================================================
+     PAGE: BAC/BEM PAST PAPERS & RESOURCES (external archives, no hosting)
+     ======================================================================== */
+  function renderResources() {
+    const contentByLang = {
+      ar: {
+        title: "مواضيع BAC وBEM السابقة وموارد المراجعة",
+        intro: "تدرّب على مواضيع الدورات السابقة بمدة الامتحان الرسمية، ثم صحّح بسلم التنقيط. الروابط أرشيفات خارجية مجانية تفتح في نافذة جديدة.",
+        bacTitle: "البكالوريا BAC", bacDesc: "مواضيع وحلول دورات البكالوريا السابقة لجميع الشعب مع سلالم التنقيط.",
+        bemTitle: "شهادة التعليم المتوسط BEM", bemDesc: "مواضيع وحلول دورات BEM السابقة في المواد العشر.",
+        openArchive: "افتح الأرشيف", findTeacher: "ابحث عن أستاذ للمادة",
+        methodTitle: "طريقة مراجعة بالمواضيع السابقة",
+        method: ["حلّ الموضوع كاملاً بمؤقّت مدة الامتحان الرسمية دون النظر للحل.", "صحّح ورقتك بسلم التنقيط ودوّن أخطاءك حسب الدرس.", "راجع الدروس التي أخطأت فيها، ثم أعد موضوعاً آخر بعد أيام.", "اطلب من أستاذك في مدرستي تصحيح موضوعك وشرح نقاط ضعفك."],
+        disclaimer: "مدرستي لا تستضيف هذه الملفات؛ تأكد دائماً أن الموضوع كامل ومعه سلم التنقيط، والمواضيع المقترحة ليست مواضيع رسمية."
+      },
+      fr: {
+        title: "Sujets BAC et BEM des sessions précédentes et ressources de révision",
+        intro: "Entraînez-vous sur les sujets des sessions précédentes dans la durée officielle de l'examen, puis corrigez avec le barème. Les liens sont des archives externes gratuites, ouvertes dans une nouvelle fenêtre.",
+        bacTitle: "Baccalauréat BAC", bacDesc: "Sujets et corrigés des sessions précédentes du BAC, toutes filières, avec barèmes.",
+        bemTitle: "Brevet BEM", bemDesc: "Sujets et corrigés des sessions précédentes du BEM dans les dix matières.",
+        openArchive: "Ouvrir l'archive", findTeacher: "Trouver un enseignant de la matière",
+        methodTitle: "Méthode de révision par les sujets précédents",
+        method: ["Traitez le sujet entier avec un chronomètre de la durée officielle, sans regarder le corrigé.", "Corrigez votre copie avec le barème et notez vos erreurs par chapitre.", "Revoyez les chapitres où vous avez fauté, puis refaites un autre sujet quelques jours plus tard.", "Demandez à votre enseignant Madrasati de corriger votre sujet et d'expliquer vos points faibles."],
+        disclaimer: "Madrasati n'héberge pas ces fichiers ; vérifiez toujours que le sujet est complet avec son barème, et les sujets proposés ne sont pas des sujets officiels."
+      },
+      en: {
+        title: "BAC and BEM past papers and revision resources",
+        intro: "Practise past-session papers under official exam timing, then mark yourself with the marking scheme. Links are free external archives opening in a new window.",
+        bacTitle: "BAC (Baccalaureate)", bacDesc: "Past BAC papers and solutions for all streams, with marking schemes.",
+        bemTitle: "BEM (Middle-school certificate)", bemDesc: "Past BEM papers and solutions across the ten subjects.",
+        openArchive: "Open the archive", findTeacher: "Find a subject teacher",
+        methodTitle: "How to revise with past papers",
+        method: ["Solve the whole paper timed to the official exam duration, without looking at the solution.", "Mark your paper with the marking scheme and log your mistakes by chapter.", "Revise the chapters you got wrong, then redo another paper a few days later.", "Ask your Madrasati teacher to mark your paper and explain your weak points."],
+        disclaimer: "Madrasati does not host these files; always check the paper is complete with its marking scheme, and proposed/mock papers are not official papers."
+      }
+    };
+    const c = contentByLang[state.lang] || contentByLang.ar;
+    const bemSubjects = ["math","physics","svt","arabic","french","english","islamic","history","civic","tamazight"];
+    const subjectLinks = (level, ids) => window.MADRASATI_DATA.subjects
+      .filter((sub) => !ids || ids.includes(sub.id))
+      .map((sub) => `<a class="badge badge-neutral" href="#/search?level=${level}&subject=${sub.id}">${escapeHtml(sub.symbol)} ${escapeHtml(sub[state.lang])}</a>`).join(" ");
+    document.getElementById("app").innerHTML = `
+      <section class="section"><div class="container">
+        <div class="section-header"><h1 class="section-title">${escapeHtml(c.title)}</h1><p class="section-desc">${escapeHtml(c.intro)}</p></div>
+        <div class="grid-2" style="margin-bottom:24px;">
+          <div class="surface-card"><h3 style="margin-top:0;">${escapeHtml(c.bacTitle)}</h3><p class="section-desc">${escapeHtml(c.bacDesc)}</p>
+            <p><a class="btn btn-primary btn-sm" href="https://ostadna.com/sujets-bac-pdf/" target="_blank" rel="noopener">${escapeHtml(c.openArchive)} — BAC</a></p>
+            <p class="section-desc">${escapeHtml(c.findTeacher)}:</p><div style="display:flex;flex-wrap:wrap;gap:6px;">${subjectLinks("bac")}</div></div>
+          <div class="surface-card"><h3 style="margin-top:0;">${escapeHtml(c.bemTitle)}</h3><p class="section-desc">${escapeHtml(c.bemDesc)}</p>
+            <p><a class="btn btn-primary btn-sm" href="https://ostadna.com/sujets-bem-pdf/" target="_blank" rel="noopener">${escapeHtml(c.openArchive)} — BEM</a></p>
+            <p class="section-desc">${escapeHtml(c.findTeacher)}:</p><div style="display:flex;flex-wrap:wrap;gap:6px;">${subjectLinks("middle", bemSubjects)}</div></div>
+        </div>
+        <div class="surface-card" style="margin-bottom:24px;"><h3 style="margin-top:0;">${escapeHtml(c.methodTitle)}</h3>
+          <ol style="display:grid;gap:8px;padding-inline-start:20px;">${c.method.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ol>
+          <p class="section-desc" style="font-size:0.84rem;">${escapeHtml(c.disclaimer)}</p></div>
+      </div></section>`;
+  }
+
+  /* ========================================================================
+     PARENT PROGRESS (computed from the family's real bookings) +
+     WhatsApp notification links (free wa.me, no paid API)
+     ======================================================================== */
+  function parentProgressHtml() {
+    const bookings = state.bookings || [];
+    const completed = bookings.filter((b) => b.status === "completed");
+    const upcoming = bookings.filter((b) => b.status === "paid" || b.status === "requested");
+    const cancelled = bookings.filter((b) => b.status === "cancelled");
+    const decided = completed.length + cancelled.length;
+    const attendance = decided ? Math.round((completed.length / decided) * 100) : null;
+    const bySubject = {};
+    completed.forEach((b) => { bySubject[b.subjectId] = (bySubject[b.subjectId] || 0) + 1; });
+    const maxSubject = Math.max(1, ...Object.values(bySubject));
+    const recent = [...completed].slice(-5).reverse();
+    const next = upcoming.find((b) => b.status === "paid") || upcoming[0];
+    const ownWa = state.currentUser && state.currentUser.whatsapp;
+    const selfReminder = next && ownWa
+      ? `<a class="btn whatsapp-btn btn-sm" target="_blank" rel="noopener" href="${formatWaLink(ownWa, bookingWaText(next, getTeacher(next.teacherId)))}">${t("waSelfReminderBtn")}</a>`
+      : `<p class="section-desc" style="font-size:0.84rem;">${t("waAddNumberNote")}</p>`;
+    return `
+      <div class="surface-card" style="margin-bottom:24px;">
+        <h2 style="margin-top:0;">${t("progressTitle")}</h2>
+        ${bookings.length === 0 ? `<p class="section-desc">${t("progressEmpty")}</p>` : `
+        <div class="grid-3" style="margin-bottom:16px;">
+          <div><strong style="font-size:1.4rem;">${completed.length}</strong><div class="section-desc">${t("progressCompleted")}</div></div>
+          <div><strong style="font-size:1.4rem;">${upcoming.length}</strong><div class="section-desc">${t("progressUpcoming")}</div></div>
+          <div><strong style="font-size:1.4rem;">${attendance === null ? "—" : attendance + "%"}</strong><div class="section-desc">${t("progressAttendance")}</div></div>
+        </div>
+        ${Object.keys(bySubject).length ? `<h3>${t("progressBySubject")}</h3>
+        <div style="display:grid;gap:8px;margin-bottom:16px;">${Object.entries(bySubject).map(([sid, n]) => `
+          <div class="progress-row"><span>${escapeHtml(getSubject(sid)[state.lang])} (${n})</span>
+          <div class="quota-bar-wrap" style="flex:1;"><div class="quota-bar-fill" style="width:${Math.round((n / maxSubject) * 100)}%;"></div></div></div>`).join("")}</div>` : ""}
+        ${recent.length ? `<h3>${t("progressRecent")}</h3>
+        <ul style="display:grid;gap:6px;padding-inline-start:20px;">${recent.map((b) => `<li>${escapeHtml(getSubject(b.subjectId)[state.lang])} — ${escapeHtml(l(getTeacher(b.teacherId).name))} • ${escapeHtml(b.slotDate || getSlotLabel(getTeacher(b.teacherId), b.slotId))}</li>`).join("")}</ul>` : ""}`}
+        <h3>${t("waNotifyTitle")}</h3>
+        <p class="section-desc">${t("waNotifyDesc")}</p>
+        ${selfReminder}
+      </div>`;
+  }
+
   /* ========================================================================
      PAGE: ABOUT & TRUST
      ======================================================================== */
@@ -3362,7 +3577,7 @@
   function renderAdBanner(){
     const slot=document.getElementById("ad-banner-slot"); if(!slot)return;
     const {path}=getRoute(); const page=path==="/"||path===""?"home":path.slice(1);
-    const publicPages=["home","search","exams","teacher","pricing","about","faq"];
+    const publicPages=["home","search","exams","teacher","pricing","about","faq","teach","resources"];
     if(!state.bannersLoaded||!publicPages.includes(page)){slot.innerHTML="";return;}
     let dismissed={}; try{dismissed=JSON.parse(localStorage.getItem("madrasati_ad_dismissed")||"{}")}catch(e){}
     const activeAd=(state.banners||[]).find(a=>{const pg=String(a.pages||"all").split(",");return pg.includes("all")||pg.includes(page)});
@@ -3392,6 +3607,8 @@
     else if (path === "/refund-policy") renderRefundPolicy();
     else if (path === "/privacy") renderPrivacy();
     else if (path === "/faq") renderFaq();
+    else if (path === "/teach") renderTeach();
+    else if (path === "/resources") renderResources();
     else if (path === "/about") renderAbout();
     else if (path === "/" || path === "") renderHome();
     else renderNotFound();
@@ -3406,7 +3623,8 @@
       "/search": "navSearch", "/exams": "examsTitle", "/pricing": "navPricing",
       "/dashboard": "navDashboard", "/auth": "navAuth", "/terms": "footerTerms",
       "/refund-policy": "footerRefund", "/privacy": "footerPrivacy",
-      "/faq": "footerFaq", "/about": "navAbout"
+      "/faq": "footerFaq", "/about": "navAbout",
+      "/teach": "navTeach", "/resources": "navResources"
     };
     const descriptions = { "/exams": "examsDesc", "/pricing": "pricingDesc" };
     let label = titles[path] ? t(titles[path]) : "";

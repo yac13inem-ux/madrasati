@@ -15,6 +15,22 @@ export default async function handler(req, res) {
   }
   const session = readSessionFromReq(req);
   const sql = getSql();
+  if (req.method === "POST" && req.body?.action === "teacher_request") { // empty-search lead, same function
+    if (!sql) return res.status(503).json({ error: "db_not_configured" });
+    const b = req.body || {};
+    if (b.website) return res.json({ ok: true }); // honeypot: silently drop bots
+    const email = String(b.email || "").trim().toLowerCase().slice(0, 160);
+    const SUBJECTS = ["math","physics","svt","arabic","french","english","islamic","history","civic","tamazight","philosophy","law","accounting","economics","spanish","german","italian","tech","cs"];
+    const LEVELS = ["primary","middle","high","bac"];
+    const subject = SUBJECTS.includes(b.subject) ? b.subject : "";
+    const level = LEVELS.includes(b.level) ? b.level : "";
+    const wilaya = Number.isInteger(Number(b.wilaya)) && Number(b.wilaya) >= 1 && Number(b.wilaya) <= 58 ? Number(b.wilaya) : null;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || b.consent !== true) return res.status(400).json({ error: "invalid_request" });
+    await ensureBookingsTable(sql);
+    const id = "tr_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    await sql`INSERT INTO teacher_requests(id,contact_email,subject_id,level_id,wilaya_code,note) VALUES(${id},${email},${subject},${level},${wilaya},${String(b.note || "").trim().slice(0, 500)})`;
+    return res.status(201).json({ ok: true, id });
+  }
   if (req.method === "POST") { // profile update multiplexed here (12-function limit)
     if (!session?.user) return res.status(401).json({ error: "unauthorized" });
     if (!verifyCsrf(req, session)) return res.status(403).json({ error: "invalid_csrf" });
@@ -62,7 +78,7 @@ export default async function handler(req, res) {
       commissionBalanceDzd: 0,
       disputes: [],
       reviews: [],
-      receipts: [], banners: [], adminBanners: [],
+      receipts: [], banners: [], adminBanners: [], adminTeacherRequests: [],
       verificationOverrides: {}
     });
   }
@@ -121,6 +137,7 @@ export default async function handler(req, res) {
 
     const banners=await sql`SELECT id,title,body,link_url,image_url,pages,starts_at,ends_at FROM ad_banners WHERE active AND minor_safe AND (starts_at IS NULL OR starts_at<=CURRENT_DATE) AND (ends_at IS NULL OR ends_at>=CURRENT_DATE) ORDER BY created_at DESC LIMIT 20`;
     const adminBanners=isAdmin?await sql`SELECT * FROM ad_banners ORDER BY created_at DESC LIMIT 100`:[];
+    const adminTeacherRequests=isAdmin?await sql`SELECT id,contact_email,subject_id,level_id,wilaya_code,note,status,created_at FROM teacher_requests ORDER BY created_at DESC LIMIT 100`:[];
     let ownerStats = null;
     if (isAdmin) {
       const [counts] = await sql`
@@ -154,7 +171,7 @@ export default async function handler(req, res) {
       commissionBalanceDzd,
       disputes,
       reviews,
-      receipts, banners, adminBanners,
+      receipts, banners, adminBanners, adminTeacherRequests,
       verificationOverrides,
       ownerStats
     });

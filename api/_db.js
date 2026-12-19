@@ -134,6 +134,14 @@ export async function ensureBookingsTable(sql) {
       created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW()
     )`;
   await sql`
+    CREATE TABLE IF NOT EXISTS teacher_requests (
+      id TEXT PRIMARY KEY, contact_email TEXT NOT NULL,
+      subject_id TEXT DEFAULT '', level_id TEXT DEFAULT '', wilaya_code INTEGER,
+      note TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'new',
+      created_at TIMESTAMP DEFAULT NOW()
+    )`;
+  await sql`CREATE INDEX IF NOT EXISTS teacher_requests_created_idx ON teacher_requests (created_at DESC)`;
+  await sql`
     CREATE TABLE IF NOT EXISTS payment_receipts (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,

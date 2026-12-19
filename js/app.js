@@ -17,6 +17,7 @@
     authMethod: "gmail", // gmail | phone
     gmailOtpSent: false,
     pendingBookingRedirect: null,
+    pendingBooking: null, // { teacherId, slotIds, savedAt } kept across login
     plan: "free", // free | paid
     monthlyBookingsUsed: 0,
     monthlyBookingLimit: 1,
@@ -74,6 +75,32 @@
     } catch (e) {
       console.warn("Could not save state", e);
     }
+  }
+
+  // A booking intent (teacher + chosen slots) survives the login detour,
+  // including a page reload on the auth screen, via sessionStorage.
+  const PENDING_BOOKING_KEY = "madrasati_pending_booking";
+  function savePendingBooking(pending) {
+    state.pendingBooking = pending;
+    try {
+      if (pending) sessionStorage.setItem(PENDING_BOOKING_KEY, JSON.stringify(pending));
+      else sessionStorage.removeItem(PENDING_BOOKING_KEY);
+    } catch (e) {}
+  }
+  function loadPendingBooking() {
+    if (state.pendingBooking) return state.pendingBooking;
+    try {
+      const raw = sessionStorage.getItem(PENDING_BOOKING_KEY);
+      if (!raw) return null;
+      const pending = JSON.parse(raw);
+      // Stale intents (over 2 hours) are dropped instead of surprising the user.
+      if (!pending || !pending.teacherId || !Array.isArray(pending.slotIds) || Date.now() - (pending.savedAt || 0) > 2 * 60 * 60 * 1000) {
+        sessionStorage.removeItem(PENDING_BOOKING_KEY);
+        return null;
+      }
+      state.pendingBooking = pending;
+      return pending;
+    } catch (e) { return null; }
   }
 
   function t(key) {
@@ -208,6 +235,33 @@
   function getSlotLabel(teacher, slotId) {
     const found = (teacher.slots || []).find((s) => s.id === slotId);
     return found ? l(found) : slotId;
+  }
+
+  // Slots are weekly ("Saturday 17:00"); resolve the next concrete date so
+  // the user sees an exact date before login, not just a weekday.
+  function nextSlotDate(teacher, slotId) {
+    const slot = (teacher.slots || []).find((s) => s.id === slotId);
+    const label = slot ? String(slot.en || slot.ar || "") : "";
+    const days = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
+    const m = label.toLowerCase().match(/(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+(\d{1,2}):(\d{2})/);
+    if (!m) return null;
+    const now = new Date();
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(m[2]), Number(m[3]));
+    let add = (days[m[1]] - now.getDay() + 7) % 7;
+    if (add === 0 && date <= now) add = 7;
+    date.setDate(date.getDate() + add);
+    return date;
+  }
+  function isoLocalDate(date) {
+    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+  }
+  function formatSlotDate(date) {
+    if (!date) return "";
+    const locale = state.lang === "ar" ? "ar-DZ" : state.lang === "fr" ? "fr-FR" : "en-GB";
+    try {
+      return new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(date)
+        + " — " + String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+    } catch (e) { return date.toISOString().slice(0, 10); }
   }
 
   function getStudentLabel(booking) {
@@ -858,11 +912,22 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px"><a class="btn ${exam === "bac" ? "btn-primary" : "btn-soft"} btn-sm" href="#/exams?exam=bac">${t("examBac")}</a><a class="btn ${exam === "middle" ? "btn-primary" : "btn-soft"} btn-sm" href="#/exams?exam=bem">${t("examBem")}</a></div>
       <div class="surface-card" style="margin-bottom:18px"><label class="form-label" for="exam-wilaya">${t("filterWilaya")}</label>
       <select class="form-control" id="exam-wilaya"><option value="">${t("allOption")}</option>${window.MADRASATI_DATA.wilayas.map((w) => `<option value="${w.code}">${w.code} — ${escapeHtml(w[state.lang] || w.ar)}</option>`).join("")}</select></div>
-      <div class="subjects-grid">${examSubjects.map((sub) => `<a class="surface-card exam-subject-link" data-subject="${sub.id}" href="#/search?level=${exam}&subject=${sub.id}" style="text-decoration:none"><strong>${escapeHtml(sub.symbol)} ${escapeHtml(sub[state.lang])}</strong><div class="section-desc">${t("browseTeachers")} — ${exam === "bac" ? "BAC" : "BEM"}</div></a>`).join("")}</div>
+      <div class="subjects-grid">${examSubjects.map((sub) => `<a class="surface-card exam-subject-link" data-subject="${sub.id}" href="#/search?level=${exam}&subject=${sub.id}" style="text-decoration:none"><strong>${escapeHtml(sub.symbol)} ${escapeHtml(sub[state.lang])}</strong><div class="section-desc">${t("browseTeachers")} — ${exam === "bac" ? "BAC" : "BEM"}</div><div class="section-desc"><span class="badge badge-neutral" data-teacher-count="${sub.id}"></span></div></a>`).join("")}</div>
     </div></section>`;
+    const updateExamCounts = (wilaya) => {
+      app.querySelectorAll("[data-teacher-count]").forEach((el) => {
+        const count = state.teachers.filter((teacher) =>
+          teacher.subjects.includes(el.dataset.teacherCount)
+          && teacher.levels.includes(exam)
+          && (!wilaya || teacherWilayaCode(teacher) === Number(wilaya))).length;
+        el.textContent = `${count} ${t("resultsCount")}`;
+      });
+    };
+    updateExamCounts("");
     document.getElementById("exam-wilaya").addEventListener("change", (e) => {
       const wilaya = e.target.value;
       app.querySelectorAll(".exam-subject-link").forEach((a) => { a.href = `#/search?level=${exam}&subject=${a.dataset.subject}${wilaya ? `&wilaya=${wilaya}` : ""}`; });
+      updateExamCounts(wilaya);
     });
   }
 
@@ -964,6 +1029,7 @@
             <div class="form-group">
               <label class="form-label" for="f-query">${t("filterName")}</label>
               <input type="search" class="form-control" id="f-query" value="${escapeHtml(f.query)}" placeholder="${t("filterNamePlaceholder")}" autocomplete="off" maxlength="80" />
+              <button type="submit" class="btn btn-primary btn-sm" style="width:100%; margin-top:8px;">${t("navSearch")}</button>
             </div>
             <div class="form-group">
               <label class="form-label" for="f-subject">${t("filterSubject")}</label>
@@ -1099,10 +1165,12 @@
       document.getElementById(id).addEventListener("change", () => applyFilters());
     });
     let queryTimer = null;
-    document.getElementById("f-query").addEventListener("input", () => {
+    const onQueryInput = () => {
       clearTimeout(queryTimer);
-      queryTimer = setTimeout(() => applyFilters(false, true), 350);
-    });
+      queryTimer = setTimeout(() => applyFilters(false, true), 150);
+    };
+    document.getElementById("f-query").addEventListener("input", onQueryInput);
+    document.getElementById("f-query").addEventListener("search", onQueryInput);
     const resetFilters = () => {
       state.filters = defaultFilters();
       saveState();
@@ -1146,9 +1214,23 @@
     const teacher = getTeacher(id);
     const primarySubj = teacher.subjects[0] || "math";
     const teacherReviews = state.reviews.filter((r) => r.teacherId === teacher.id);
+    // One count everywhere: the headline total and the reviews heading agree,
+    // even when only some reviews are written out below.
+    const displayReviewCount = Math.max(teacher.reviewCount || 0, teacherReviews.length);
     const certs = l(teacher.certificates) || [];
     state.selectedSlotId = null;
     state.selectedSlotIds = [];
+    // Restore a booking intent saved before the login detour.
+    const pending = loadPendingBooking();
+    let restoredPending = false;
+    if (pending && pending.teacherId === teacher.id) {
+      state.selectedSlotIds = pending.slotIds.filter((sid) =>
+        (teacher.slots || []).some((s) => s.id === sid)
+        && !state.bookings.some((b) => b.teacherId === teacher.id && b.slotId === sid && b.status !== "cancelled"));
+      state.selectedSlotId = state.selectedSlotIds[0] || null;
+      restoredPending = state.selectedSlotIds.length > 0;
+      if (!restoredPending) savePendingBooking(null);
+    }
 
     const app = document.getElementById("app");
     app.innerHTML = `
@@ -1168,7 +1250,7 @@
                     ${renderVerifiedBadge(teacher.verified)}
                   </div>
                   <div class="teacher-meta" style="margin-top:6px;">
-                    <span>★ ${teacher.ratingAvg.toFixed(1)} (${teacher.reviewCount})</span>
+                    <span>★ ${teacher.ratingAvg.toFixed(1)} (${displayReviewCount})</span>
                     <span>•</span>
                     <span>${l(teacher.wilaya)}</span>
                     <span>•</span>
@@ -1189,7 +1271,8 @@
                 ${certs.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}
               </ul>
 
-              <h3 style="margin-bottom:10px;">${t("reviewsTitle")} (${teacherReviews.length})</h3>
+              <h3 style="margin-bottom:10px;">${t("reviewsTitle")} (${displayReviewCount})</h3>
+              ${teacherReviews.length && teacherReviews.length < displayReviewCount ? `<p class="section-desc" style="margin:-4px 0 12px;">${t("reviewsShowing")} ${teacherReviews.length} ${t("reviewsOf")} ${displayReviewCount}</p>` : ""}
               ${
                 teacherReviews.length === 0
                   ? `<p class="section-desc">—</p>`
@@ -1229,11 +1312,13 @@
                     const isTaken = state.bookings.some(
                       (b) => b.teacherId === teacher.id && b.slotId === slot.id && b.status !== "cancelled"
                     );
-                    return `<button type="button" class="slot-btn" aria-pressed="false" data-slot-id="${slot.id}" ${isTaken ? "disabled style='opacity:0.55; cursor:not-allowed;'" : ""}>${escapeHtml(l(slot))}${isTaken ? ` (${t("slotBookedLabel")})` : ""}</button>`;
+                    const isSelected = state.selectedSlotIds.includes(slot.id);
+                    return `<button type="button" class="slot-btn${isSelected ? " selected" : ""}" aria-pressed="${isSelected ? "true" : "false"}" data-slot-id="${slot.id}" ${isTaken ? "disabled style='opacity:0.55; cursor:not-allowed;'" : ""}>${escapeHtml(l(slot))}${isTaken ? ` (${t("slotBookedLabel")})` : ""}</button>`;
                   })
                   .join("")}
               </div>
 
+              <div class="surface-card" id="booking-summary" style="padding:14px; margin-bottom:14px;" aria-live="polite"></div>
               <button type="button" class="btn btn-primary" id="open-booking-btn" style="width:100%;">${t("bookNow")}</button>
               <p class="section-desc" style="font-size:0.84rem; margin-top:12px;">${t("paymentPhaseNote")}</p>
             </div>
@@ -1248,7 +1333,25 @@
       bookBtn.textContent = state.selectedSlotIds.length > 1
         ? `${t("selectedSlotsCount")} (${state.selectedSlotIds.length})`
         : t("bookNow");
+      // Date, duration and total are visible before any login wall.
+      const summary = document.getElementById("booking-summary");
+      if (!summary) return;
+      if (!state.selectedSlotIds.length) {
+        summary.innerHTML = `<strong>${t("bookingSummaryTitle")}</strong><p class="section-desc" style="margin:6px 0 0;">${t("bookingSummaryHint")}</p>`;
+        return;
+      }
+      const pricing = teacherPricing(teacher);
+      const lines = state.selectedSlotIds.map((sid) => {
+        const date = nextSlotDate(teacher, sid);
+        return `<div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:6px;"><span>${escapeHtml(l(teacher.name))}</span><strong style="text-align:end;">${escapeHtml(date ? formatSlotDate(date) : getSlotLabel(teacher, sid))}</strong></div>`;
+      }).join("");
+      summary.innerHTML = `<strong>${t("bookingSummaryTitle")}</strong>
+        <div style="margin-top:10px;">${lines}
+        <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:6px;"><span>${t("bookingDurationLabel")}</span><strong>${state.selectedSlotIds.length} × 60 ${t("minutesLabel")}</strong></div>
+        <div style="display:flex; justify-content:space-between; gap:12px;"><span>${t("bookingTotalLabel")}</span><strong>${(pricing.individual * state.selectedSlotIds.length).toLocaleString()} ${t("currency")}</strong></div></div>`;
     };
+    updateBookBtnLabel();
+    if (restoredPending) showToast(t("bookingRestoredMsg"));
 
     app.querySelectorAll(".slot-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1286,17 +1389,20 @@
     }
 
     document.getElementById("open-booking-btn").addEventListener("click", () => {
+      if (state.selectedSlotIds.length === 0) {
+        showToast(t("selectSlotPrompt"));
+        return;
+      }
       if (!state.currentUser) {
+        // Keep teacher + exact slots so login returns to the same selection.
+        savePendingBooking({ teacherId: teacher.id, slotIds: [...state.selectedSlotIds], savedAt: Date.now() });
         state.pendingBookingRedirect = `#/teacher?id=${teacher.id}`;
         saveState();
         showToast(t("loginRequiredBooking"));
         navigate("#/auth");
         return;
       }
-      if (state.selectedSlotIds.length === 0) {
-        showToast(t("selectSlotPrompt"));
-        return;
-      }
+      savePendingBooking(null);
       openBookingModal(teacher, state.selectedSlotIds);
     });
   }
@@ -1345,7 +1451,7 @@
       </div>
 
       <div class="form-group"><label class="form-label" for="b-date">${t("bookingDateLabel")} — ${t("calendarTitle")}</label>
-      <input type="date" class="form-control" id="b-date" min="${new Date().toISOString().slice(0,10)}" value="${new Date(Date.now()+86400000).toISOString().slice(0,10)}" required /></div>
+      <input type="date" class="form-control" id="b-date" min="${isoLocalDate(new Date())}" value="${isoLocalDate(nextSlotDate(teacher, slotIds[0]) || new Date(Date.now()+86400000))}" required /></div>
       <div class="surface-card" style="padding:12px;margin-bottom:14px"><strong>${t("guardianTitle")}</strong><p class="section-desc">${t("guardianDesc")}</p>
       <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="b-is-minor" /> ${t("isMinorLabel")}</label>
       <div id="b-guardian-fields" style="display:none;gap:8px;margin-top:10px">
@@ -3289,7 +3395,29 @@
     else if (path === "/about") renderAbout();
     else if (path === "/" || path === "") renderHome();
     else renderNotFound();
+    updatePageTitle(path, params);
     renderAdBanner();
+  }
+
+  // Unique document title (and meta description where a text exists) per
+  // hash route, so tabs, history and shares name the actual page.
+  function updatePageTitle(path, params) {
+    const titles = {
+      "/search": "navSearch", "/exams": "examsTitle", "/pricing": "navPricing",
+      "/dashboard": "navDashboard", "/auth": "navAuth", "/terms": "footerTerms",
+      "/refund-policy": "footerRefund", "/privacy": "footerPrivacy",
+      "/faq": "footerFaq", "/about": "navAbout"
+    };
+    const descriptions = { "/exams": "examsDesc", "/pricing": "pricingDesc" };
+    let label = titles[path] ? t(titles[path]) : "";
+    if (path === "/teacher") label = l(getTeacher(params.get("id")).name);
+    else if (!label && path !== "/" && path !== "") label = t("notFoundTitle");
+    document.title = label ? `${label} | ${t("brandName")}` : t("pageTitle");
+    const meta = document.querySelector('meta[name="description"]');
+    if (meta) {
+      if (!meta.dataset.defaultContent) meta.dataset.defaultContent = meta.getAttribute("content") || "";
+      meta.setAttribute("content", descriptions[path] ? t(descriptions[path]) : meta.dataset.defaultContent);
+    }
   }
 
   // Every route change starts at the top of the new page. Plain render()

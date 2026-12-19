@@ -2702,6 +2702,8 @@
     if (getRoute().params.get("role") === "teacher") state.authSelectedRole = "teacher";
     const isReg = state.authMode === "register";
     const selectedRole = state.authSelectedRole || "student";
+    const existingAccount = state.authExistingAccount || null;
+    const authDraft = state.authDraft || {};
 
     const googleSvg = `
       <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -2738,14 +2740,27 @@
             <!-- Right Gmail Registration & Login Card -->
             <div class="auth-card">
               <div class="auth-card-heading">
+                <span class="auth-eyebrow">${t("authEyebrow")}</span>
                 <h2>${isReg ? t("authRegisterTitle") : t("authLoginTitle")}</h2>
                 <p>${isReg ? t("authRegisterSubtitle") : t("authLoginSubtitle")}</p>
               </div>
               ${isReg ? `<ol class="auth-steps" aria-label="${t("authRegisterTitle")}">
-                <li><span>1</span>${t("authStepAccount")}</li>
+                <li class="is-active"><span>1</span>${t("authStepAccount")}</li>
                 <li><span>2</span>${t("authStepDetails")}</li>
-                <li><span>3</span>${t("authStepVerify")}</li>
+                <li class="${state.gmailOtpSent ? "is-active" : ""}"><span>3</span>${t("authStepVerify")}</li>
               </ol>` : ""}
+              ${existingAccount ? `<div class="auth-existing-panel" role="alert">
+                <div class="auth-existing-icon" aria-hidden="true">✓</div>
+                <div class="auth-existing-copy">
+                  <strong tabindex="-1" id="auth-existing-title">${t("authEmailExistsTitle")}</strong>
+                  <p>${t("authEmailExistsDesc")} <b>${t(existingAccount.role === "teacher" ? "roleTeacher" : "roleStudentParent")}</b></p>
+                  <span class="auth-existing-email" dir="ltr">${escapeHtml(existingAccount.email)}</span>
+                </div>
+                <div class="auth-existing-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="auth-existing-login-btn">${t("authGoLoginBtn")}</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="auth-existing-another-btn">${t("authUseAnotherEmailBtn")}</button>
+                </div>
+              </div>` : ""}
               <div class="tabs auth-tabs">
                 <button type="button" class="tab-btn ${isReg ? "active" : ""}" id="auth-tab-register">${t("tabRegister")}</button>
                 <button type="button" class="tab-btn ${!isReg ? "active" : ""}" id="auth-tab-login">${t("tabLogin")}</button>
@@ -2764,20 +2779,21 @@
                 ${
                   isReg
                     ? `<div class="form-group">
-                        <label class="form-label">${t("accountRoleLabel")}</label>
-                        <div class="role-picker">
-                          <button type="button" class="role-option ${selectedRole === "student" ? "selected" : ""}" data-pick-role="student" aria-pressed="${selectedRole === "student"}"><span class="role-option-icon" aria-hidden="true">🎓</span><span class="role-option-label">${t("roleStudentParent")}</span></button>
-                          <button type="button" class="role-option ${selectedRole === "teacher" ? "selected" : ""}" data-pick-role="teacher" aria-pressed="${selectedRole === "teacher"}"><span class="role-option-icon" aria-hidden="true">📘</span><span class="role-option-label">${t("roleTeacher")}</span></button>
+                        <label class="form-label" id="auth-role-label">${t("accountRoleLabel")}</label>
+                        <div class="role-picker" role="group" aria-labelledby="auth-role-label" aria-describedby="auth-fixed-role-note">
+                          <button type="button" class="role-option ${selectedRole === "student" ? "selected" : ""}" data-pick-role="student" aria-pressed="${selectedRole === "student"}"><span class="role-option-icon" aria-hidden="true">🎓</span><span class="role-option-copy"><span class="role-option-label">${t("roleStudentParent")}</span><small>${t("authRoleStudentDesc")}</small></span></button>
+                          <button type="button" class="role-option ${selectedRole === "teacher" ? "selected" : ""}" data-pick-role="teacher" aria-pressed="${selectedRole === "teacher"}"><span class="role-option-icon" aria-hidden="true">📘</span><span class="role-option-copy"><span class="role-option-label">${t("roleTeacher")}</span><small>${t("authRoleTeacherDesc")}</small></span></button>
                         </div>
+                        <div class="auth-fixed-role-note" id="auth-fixed-role-note"><span aria-hidden="true">🔒</span><p><strong>${t("authFixedRoleTitle")}.</strong> ${t("authFixedRoleDesc")}</p></div>
                       </div>
                       <div class="auth-name-grid">
                         <div class="form-group">
                           <label class="form-label" for="a-first-name">${t("firstNameLabel")}</label>
-                          <input type="text" class="form-control" id="a-first-name" placeholder="${t("firstNamePlaceholder")}" required />
+                          <input type="text" autocomplete="given-name" class="form-control" id="a-first-name" value="${escapeHtml(authDraft.firstName || "")}" placeholder="${t("firstNamePlaceholder")}" required />
                         </div>
                         <div class="form-group">
                           <label class="form-label" for="a-last-name">${t("lastNameLabel")}</label>
-                          <input type="text" class="form-control" id="a-last-name" placeholder="${t("lastNamePlaceholder")}" required />
+                          <input type="text" autocomplete="family-name" class="form-control" id="a-last-name" value="${escapeHtml(authDraft.lastName || "")}" placeholder="${t("lastNamePlaceholder")}" required />
                         </div>
                       </div>`
                     : ""
@@ -2785,7 +2801,7 @@
 
                 <div class="form-group">
                   <label class="form-label" for="a-contact">${t("gmailLabel")}</label>
-                  <input type="email" dir="ltr" autocomplete="email" inputmode="email" class="form-control auth-email-input" id="a-contact" placeholder="${t("gmailPlaceholder")}" required />
+                  <input type="email" dir="ltr" autocomplete="email" inputmode="email" class="form-control auth-email-input" id="a-contact" value="${escapeHtml(existingAccount?.email || authDraft.email || "")}" placeholder="${t("gmailPlaceholder")}" required />
                   ${isReg ? `<button type="button" class="btn btn-soft auth-send-otp-btn" id="send-otp-btn"><span aria-hidden="true">✉️</span><span>${t("sendOtpBtn")}</span></button>` : ""}
                 </div>
 
@@ -2794,6 +2810,7 @@
                     ? `<div class="form-group">
                         <label class="form-label" for="a-otp">${t("otpLabel")}</label>
                         <input type="text" dir="ltr" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" class="form-control auth-otp-input" id="a-otp" placeholder="${t("otpPlaceholder")}" maxlength="6" required />
+                        ${state.gmailOtpSent ? `<small class="auth-field-hint is-success">✓ ${t("authOtpReadyHint")}</small>` : ""}
                       </div>`
                     : ""
                 }
@@ -2807,7 +2824,7 @@
                   isReg
                     ? `<div class="form-group">
                         <label class="form-label" for="a-whatsapp">${t("whatsappLabel")}</label>
-                        <input type="tel" dir="ltr" class="form-control" id="a-whatsapp" placeholder="0550123456" />
+                        <input type="tel" dir="ltr" autocomplete="tel" class="form-control" id="a-whatsapp" value="${escapeHtml(authDraft.whatsapp || "")}" placeholder="0550123456" />
                       </div>
                       <div class="form-group">
                         <label class="form-label">${t("profilePhotoLabel")}</label>
@@ -2901,7 +2918,7 @@
                     : ""
                 }
 
-                <button type="submit" class="btn btn-primary auth-submit-btn">${isReg ? t("registerSubmitBtn") : t("loginSubmitBtn")}</button>
+                <button type="submit" class="btn btn-primary auth-submit-btn">${isReg ? t(selectedRole === "teacher" ? "authRegisterTeacherBtn" : "authRegisterStudentBtn") : t("loginSubmitBtn")}</button>
               </form>
             </div>
           </div>
@@ -2909,17 +2926,50 @@
       </section>
     `;
 
+    const captureAuthDraft = () => {
+      state.authDraft = {
+        firstName: document.getElementById("a-first-name")?.value || state.authDraft?.firstName || "",
+        lastName: document.getElementById("a-last-name")?.value || state.authDraft?.lastName || "",
+        email: document.getElementById("a-contact")?.value.trim() || state.authDraft?.email || "",
+        whatsapp: document.getElementById("a-whatsapp")?.value || state.authDraft?.whatsapp || ""
+      };
+    };
     document.getElementById("auth-tab-register").addEventListener("click", () => {
+      captureAuthDraft();
       state.authMode = "register";
       renderAuth();
     });
     document.getElementById("auth-tab-login").addEventListener("click", () => {
+      captureAuthDraft();
       state.authMode = "login";
       renderAuth();
+    });
+    document.getElementById("auth-existing-login-btn")?.addEventListener("click", () => {
+      const email = state.authExistingAccount?.email || "";
+      state.authDraft = { ...(state.authDraft || {}), email };
+      state.authExistingAccount = null;
+      state.authMode = "login";
+      renderAuth();
+      document.getElementById("a-password")?.focus();
+    });
+    document.getElementById("auth-existing-another-btn")?.addEventListener("click", () => {
+      state.authExistingAccount = null;
+      state.authDraft = { ...(state.authDraft || {}), email: "" };
+      state.gmailOtpSent = false;
+      renderAuth();
+      document.getElementById("a-contact")?.focus();
+    });
+    document.getElementById("a-contact")?.addEventListener("input", (e) => {
+      if (state.authExistingAccount && e.target.value.trim().toLowerCase() !== state.authExistingAccount.email) {
+        state.authExistingAccount = null;
+        document.querySelector(".auth-existing-panel")?.remove();
+      }
+      state.gmailOtpSent = false;
     });
 
     app.querySelectorAll("[data-pick-role]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        captureAuthDraft();
         state.authSelectedRole = btn.dataset.pickRole;
         renderAuth();
       });
@@ -2942,6 +2992,9 @@
         diploma: document.getElementById("a-diploma")?.value.trim() || ""
       }) });
       if (!res.ok) { showToast(t("wrongCredentialsMsg")); return; }
+      state.authExistingAccount = null;
+      state.authDraft = {};
+      state.gmailOtpSent = false;
       await syncFromServer();
       showToast(t("welcomeUserMsg"));
       const target = state.pendingBookingRedirect || "#/dashboard";
@@ -3098,11 +3151,14 @@
         });
         if (!res.ok) {
           if (res.data.error === "email_exists") {
-            showToast(`${t("emailExistsMsg")} ${t(res.data.existingRole === "teacher" ? "roleTeacher" : "roleStudentParent")}`);
-            state.authMode = "login";
+            state.authExistingAccount = {
+              email: contact.toLowerCase(),
+              role: res.data.existingRole === "teacher" ? "teacher" : "student"
+            };
+            state.authDraft = { ...(state.authDraft || {}), email: contact };
             renderAuth();
-            const emailInput = document.getElementById("a-contact");
-            if (emailInput) emailInput.value = contact;
+            document.getElementById("auth-existing-title")?.focus();
+            document.querySelector(".auth-existing-panel")?.scrollIntoView({ behavior: "smooth", block: "center" });
           } else {
             showToast(res.data.error === "invalid_otp" ? t("invalidOtpMsg") : (res.data.error || t("wrongCredentialsMsg")));
           }
@@ -3110,6 +3166,9 @@
         }
         state.pendingAuthPhoto = null;
         state.pendingAuthIdHash = null;
+        state.authExistingAccount = null;
+        state.authDraft = {};
+        state.gmailOtpSent = false;
         await syncFromServer();
         showToast(t("welcomeUserMsg"));
         const target = state.pendingBookingRedirect || "#/dashboard";
@@ -3124,6 +3183,9 @@
           showToast(t("wrongCredentialsMsg"));
           return;
         }
+        state.authExistingAccount = null;
+        state.authDraft = {};
+        state.gmailOtpSent = false;
         await syncFromServer();
         showToast(t("welcomeUserMsg"));
         const target = state.pendingBookingRedirect || "#/dashboard";

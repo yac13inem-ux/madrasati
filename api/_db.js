@@ -61,7 +61,11 @@ export async function ensureBookingsTable(sql) {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS price_individual INTEGER DEFAULT 1200`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS price_group INTEGER DEFAULT 700`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS group_enabled BOOLEAN DEFAULT TRUE`,
-    `ALTER TABLE users ADD COLUMN IF NOT EXISTS group_max INTEGER DEFAULT 8`
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS group_max INTEGER DEFAULT 8`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_subjects TEXT DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_levels TEXT DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_wilaya_code INTEGER DEFAULT 16`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_diploma TEXT DEFAULT ''`
   ]) await sql.query(stmt);
   // Individual lessons are exclusive; group classes share a slot up to the
   // teacher's cap (enforced atomically at insert time in api/bookings.js).

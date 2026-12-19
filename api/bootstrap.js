@@ -1,7 +1,8 @@
 /**
  * Vercel Serverless Function: Cloud Postgres Bootstrap & Signed Session Reader
  */
-import { readSessionFromReq, verifyCsrf } from "./_auth.js";
+import crypto from "crypto";
+import { readSessionFromReq, signToken, verifyCsrf } from "./_auth.js";
 import { getSql, ensureBookingsTable } from "./_db.js";
 import { renderSeoPage } from "./_seo.js";
 
@@ -30,6 +31,33 @@ export default async function handler(req, res) {
     const id = "tr_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     await sql`INSERT INTO teacher_requests(id,contact_email,subject_id,level_id,wilaya_code,note) VALUES(${id},${email},${subject},${level},${wilaya},${String(b.note || "").trim().slice(0, 500)})`;
     return res.status(201).json({ ok: true, id });
+  }
+  if (req.method === "POST" && req.body?.action === "google_auth") {
+    // Google sign-in is verified server-side; an existing email keeps its
+    // original fixed role whatever role is selected on the auth page.
+    if (!sql) return res.status(503).json({ error: "db_not_configured" });
+    const credential = String(req.body.credential || "");
+    const info = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(credential)).then((r) => r.ok ? r.json() : null).catch(() => null);
+    const clientId = process.env.GOOGLE_CLIENT_ID || "362645767342-bdqjt6qm6b5ckqk18s3iqrl991p79f26.apps.googleusercontent.com";
+    const email = String(info?.email || "").toLowerCase();
+    if (!info || info.aud !== clientId || String(info.email_verified) !== "true" || !email.endsWith("@gmail.com")) return res.status(401).json({ error: "invalid_google_token" });
+    await ensureBookingsTable(sql);
+    let [row] = await sql`SELECT id,name,email,role,whatsapp,teacher_profile_id FROM users WHERE email=${email} LIMIT 1`;
+    if (!row) {
+      const role = req.body.role === "teacher" ? "teacher" : "student";
+      const id = "u_" + crypto.randomBytes(6).toString("hex");
+      const subjects = role === "teacher" ? String(req.body.subjectId || "math").slice(0, 20) : "";
+      const levels = role === "teacher" ? (Array.isArray(req.body.levels) ? req.body.levels.filter((x) => ["primary","middle","high","bac"].includes(x)).join(",") : "") || "high,bac" : "";
+      await sql`INSERT INTO users(id,name,email,password_hash,role,whatsapp,teacher_profile_id,teacher_subjects,teacher_levels,teacher_wilaya_code,teacher_diploma,price_individual,price_group)
+        VALUES(${id},${String(info.name || email.split("@")[0]).slice(0,80)},${email},'',${role},'',${role === "teacher" ? id : ""},${subjects},${levels},${Math.max(1,Math.min(58,Number(req.body.wilayaCode)||16))},${String(req.body.diploma||"").slice(0,160)},${Math.max(200,Math.min(10000,Number(req.body.priceDzd)||1200))},720)`;
+      [row] = await sql`SELECT id,name,email,role,whatsapp,teacher_profile_id FROM users WHERE id=${id}`;
+    }
+    const user = { id: row.id, name: row.name, email: row.email, role: row.role === "teacher" ? "teacher" : "student", teacherId: row.role === "teacher" ? (row.teacher_profile_id || row.id) : "", whatsapp: row.whatsapp || "", photoUrl: String(info.picture || ""), plan: "free", monthlyBookingsUsed: 0, monthlyBookingLimit: 2, children: [{ ar: row.name, fr: row.name, en: row.name }] };
+    const csrfToken = crypto.randomBytes(16).toString("hex");
+    const token = signToken({ user, csrfToken, exp: Date.now() + 86400 * 7 * 1000 });
+    if (!token) return res.status(503).json({ error: "auth_not_configured" });
+    res.setHeader("Set-Cookie", `madrasati_session=${token}; HttpOnly; SameSite=Strict; Secure; Path=/; Max-Age=${86400 * 7}`);
+    return res.json({ user, csrfToken });
   }
   if (req.method === "POST") { // profile update multiplexed here (12-function limit)
     if (!session?.user) return res.status(401).json({ error: "unauthorized" });
@@ -60,7 +88,8 @@ export default async function handler(req, res) {
       const pi = Math.max(200, Math.min(10000, Number(b.priceIndividual) || 1200));
       const pg = Math.max(100, Math.min(10000, Number(b.priceGroup) || Math.round(pi * 0.6)));
       const cap = Math.max(2, Math.min(30, Number(b.groupMax) || 8));
-      await sql`UPDATE users SET whatsapp=${String(b.whatsapp || "").slice(0,24)}, teacher_profile_id=${String(b.teacherProfileId || session.user.id).slice(0,32)}, price_individual=${pi}, price_group=${pg}, group_enabled=${Boolean(b.groupEnabled)}, group_max=${cap} WHERE id=${session.user.id}`;
+      const subjects = Array.isArray(b.subjects) ? b.subjects.filter((x) => /^[a-z]+$/.test(x)).slice(0, 19).join(",") : null;
+      await sql`UPDATE users SET whatsapp=${String(b.whatsapp || "").slice(0,24)}, teacher_profile_id=${session.user.id}, price_individual=${pi}, price_group=${pg}, group_enabled=${Boolean(b.groupEnabled)}, group_max=${cap}, teacher_subjects=COALESCE(${subjects},teacher_subjects) WHERE id=${session.user.id}`;
     } else {
       await sql`UPDATE users SET whatsapp=${String(b.whatsapp || "").slice(0,24)} WHERE id=${session.user.id}`;
     }
@@ -128,6 +157,39 @@ export default async function handler(req, res) {
       }
     }
 
+    // Registered teachers were never returned before, so they could not be
+    // found in search. Verified teachers are public; a pending teacher sees
+    // their own profile (and admin sees all pending profiles to verify).
+    const teacherRows = await sql`SELECT id,name,teacher_profile_id,teacher_subjects,teacher_levels,teacher_wilaya_code,teacher_diploma,price_individual,price_group,group_enabled,group_max,created_at FROM users WHERE role='teacher' ORDER BY created_at DESC LIMIT 500`;
+    const slots = [
+      { id: "s1", ar: "السبت 17:00", fr: "Samedi 17:00", en: "Saturday 17:00" },
+      { id: "s2", ar: "الأحد 18:30", fr: "Dimanche 18:30", en: "Sunday 18:30" },
+      { id: "s3", ar: "الثلاثاء 19:00", fr: "Mardi 19:00", en: "Tuesday 19:00" },
+      { id: "s4", ar: "الخميس 18:00", fr: "Jeudi 18:00", en: "Thursday 18:00" }
+    ];
+    const customTeachers = teacherRows.map((r) => {
+      const id = r.teacher_profile_id || r.id;
+      const verified = verificationOverrides[id] || verificationOverrides[r.id] || "unverified";
+      return {
+        id, ownerId: r.id,
+        name: { ar: r.name, fr: r.name, en: r.name },
+        initials: { ar: r.name.slice(0, 2), fr: r.name.slice(0, 2), en: r.name.slice(0, 2) },
+        wilaya: { ar: "", fr: "", en: "" }, wilayaCode: Number(r.teacher_wilaya_code) || 16,
+        bio: { ar: r.teacher_diploma || "أستاذ مسجل في مدرستي.", fr: r.teacher_diploma || "Enseignant inscrit sur Madrasati.", en: r.teacher_diploma || "Teacher registered on Madrasati." },
+        subjects: String(r.teacher_subjects || "math").split(",").filter(Boolean),
+        levels: String(r.teacher_levels || "high,bac").split(",").filter(Boolean),
+        languages: ["ar"], mode: ["remote"],
+        priceDzd: Number(r.price_individual) || 1200,
+        groupPriceDzd: Number(r.price_group) || 720,
+        groupEnabled: r.group_enabled !== false, groupMax: Number(r.group_max) || 8,
+        trialAvailable: false, trialLabel: { ar: "", fr: "", en: "" },
+        verified,
+        certificates: { ar: r.teacher_diploma ? [r.teacher_diploma] : [], fr: r.teacher_diploma ? [r.teacher_diploma] : [], en: r.teacher_diploma ? [r.teacher_diploma] : [] },
+        ratingAvg: 0, reviewCount: 0, bookingsCount: 0,
+        createdAt: String(r.created_at || "").slice(0, 10), slots
+      };
+    }).filter((teacher) => teacher.verified === "verified" || isAdmin || teacher.ownerId === session?.user?.id);
+
     let receipts = [];
     if (isAdmin) {
       receipts = await sql`SELECT id, user_name, purpose, booking_id, amount_dzd, tx_number, receipt_image, status, created_at FROM payment_receipts ORDER BY created_at DESC LIMIT 100`;
@@ -165,7 +227,7 @@ export default async function handler(req, res) {
       cloudDb: true,
       user: session ? session.user : null,
       csrfToken: session ? session.csrfToken : null,
-      customTeachers: [],
+      customTeachers,
       bookings: rows,
       messages,
       commissionBalanceDzd,

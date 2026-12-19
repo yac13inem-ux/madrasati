@@ -29,17 +29,19 @@
     bookings: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialBookings)),
     disputes: JSON.parse(JSON.stringify(window.MADRASATI_DATA.initialDisputes)),
     verificationAuditLog: [],
-    banners: [], adminBanners: [], bannersLoaded: false,
+    banners: [], adminBanners: [], adminTeacherRequests: [], bannersLoaded: false,
     topSort: "rating",
     dashboardTab: "upcoming",
     filters: {
+      query: "",
       subject: "",
       level: "",
       language: "",
       mode: "",
       wilaya: "",
       maxPrice: 2500,
-      verifiedOnly: false
+      verifiedOnly: false,
+      sort: "rating"
     },
     selectedSlotId: null,
     selectedSlotIds: []
@@ -160,7 +162,7 @@
         state.reviews = [...live, ...state.reviews.filter((r) => !live.some((x) => x.id === r.id))];
       }
       state.receipts = Array.isArray(data.receipts) ? data.receipts : [];
-      state.banners=Array.isArray(data.banners)?data.banners:[]; state.adminBanners=Array.isArray(data.adminBanners)?data.adminBanners:[]; state.bannersLoaded=true;
+      state.banners=Array.isArray(data.banners)?data.banners:[]; state.adminBanners=Array.isArray(data.adminBanners)?data.adminBanners:[]; state.adminTeacherRequests=Array.isArray(data.adminTeacherRequests)?data.adminTeacherRequests:[]; state.bannersLoaded=true;
       state.messages = Array.isArray(data.messages) ? data.messages : [];
       state.commissionBalanceDzd = Number(data.commissionBalanceDzd || 0);
       if (data.verificationOverrides && typeof data.verificationOverrides === "object") {
@@ -811,25 +813,24 @@
 
     document.getElementById("hero-search-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      state.filters.subject = document.getElementById("hero-subject").value;
-      state.filters.level = document.getElementById("hero-level").value;
+      state.filters = Object.assign(defaultFilters(), { subject: document.getElementById("hero-subject").value, level: document.getElementById("hero-level").value });
       saveState();
-      navigate("#/search");
+      navigate(searchHash(state.filters));
     });
 
     app.querySelectorAll("[data-level]").forEach((el) => {
       el.addEventListener("click", () => {
-        state.filters.level = el.dataset.level;
+        state.filters = Object.assign(defaultFilters(), { level: el.dataset.level });
         saveState();
-        navigate("#/search");
+        navigate(searchHash(state.filters));
       });
     });
 
     app.querySelectorAll("[data-subject]").forEach((el) => {
       el.addEventListener("click", () => {
-        state.filters.subject = el.dataset.subject;
+        state.filters = Object.assign(defaultFilters(), { subject: el.dataset.subject });
         saveState();
-        navigate("#/search");
+        navigate(searchHash(state.filters));
       });
     });
 
@@ -864,13 +865,77 @@
     });
   }
 
+  const SEARCH_SORTS = ["rating", "reviews", "priceAsc", "priceDesc"];
+  function defaultFilters() {
+    return { query: "", subject: "", level: "", language: "", mode: "", wilaya: "", maxPrice: 2500, verifiedOnly: false, sort: "rating" };
+  }
+  function normalizeFilters(raw) {
+    const f = Object.assign(defaultFilters(), raw || {});
+    const subjectIds = window.MADRASATI_DATA.subjects.map((x) => x.id);
+    const levelIds = window.MADRASATI_DATA.levels.map((x) => x.id);
+    f.query = String(f.query || "").trim().slice(0, 80);
+    f.subject = subjectIds.includes(f.subject) ? f.subject : "";
+    f.level = levelIds.includes(f.level) ? f.level : "";
+    f.language = ["ar", "fr", "en"].includes(f.language) ? f.language : "";
+    f.mode = ["remote", "in_person"].includes(f.mode) ? f.mode : "";
+    f.wilaya = Number.isInteger(Number(f.wilaya)) && Number(f.wilaya) >= 1 && Number(f.wilaya) <= 58 ? String(Number(f.wilaya)) : "";
+    f.maxPrice = Math.max(600, Math.min(2500, Number(f.maxPrice) || 2500));
+    f.verifiedOnly = f.verifiedOnly === true || f.verifiedOnly === "1";
+    f.sort = SEARCH_SORTS.includes(f.sort) ? f.sort : "rating";
+    return f;
+  }
+  function searchHash(raw) {
+    const f = normalizeFilters(raw);
+    const q = new URLSearchParams();
+    if (f.query) q.set("q", f.query);
+    if (f.subject) q.set("subject", f.subject);
+    if (f.level) q.set("level", f.level);
+    if (f.language) q.set("lang", f.language);
+    if (f.mode) q.set("mode", f.mode);
+    if (f.wilaya) q.set("wilaya", f.wilaya);
+    if (f.maxPrice !== 2500) q.set("maxPrice", String(f.maxPrice));
+    if (f.verifiedOnly) q.set("verified", "1");
+    if (f.sort !== "rating") q.set("sort", f.sort);
+    const qs = q.toString();
+    return "#/search" + (qs ? "?" + qs : "");
+  }
+  function filtersFromParams(params) {
+    // URL is the source of truth on /search: a plain #/search resets stale
+    // filters instead of resurrecting them from state/localStorage.
+    return normalizeFilters({
+      query: params.get("q") || "", subject: params.get("subject") || "",
+      level: params.get("level") || "", language: params.get("lang") || "",
+      mode: params.get("mode") || "", wilaya: params.get("wilaya") || "",
+      maxPrice: params.get("maxPrice") || 2500,
+      verifiedOnly: params.get("verified") === "1", sort: params.get("sort") || "rating"
+    });
+  }
+  function normalizeName(str) {
+    return String(str || "").toLowerCase().normalize("NFD")
+      .replace(/[\u064B-\u065F\u0670]/g, "").replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+      .replace(/[\u0300-\u036f]/g, "").trim();
+  }
+  function teacherMatchesName(teacher, query) {
+    if (!query) return true;
+    const names = typeof teacher.name === "string" ? [teacher.name] : [teacher.name?.ar, teacher.name?.fr, teacher.name?.en];
+    const hay = normalizeName(names.filter(Boolean).join(" "));
+    return normalizeName(query).split(/\s+/).every((word) => hay.includes(word));
+  }
+  function sortTeachers(list, sort) {
+    const byRating = (a, b) => (b.ratingAvg || 0) - (a.ratingAvg || 0) || (b.reviewCount || 0) - (a.reviewCount || 0);
+    return [...list].sort((a, b) =>
+      sort === "priceAsc" ? (a.priceDzd || 0) - (b.priceDzd || 0) || byRating(a, b)
+      : sort === "priceDesc" ? (b.priceDzd || 0) - (a.priceDzd || 0) || byRating(a, b)
+      : sort === "reviews" ? (b.reviewCount || 0) - (a.reviewCount || 0) || byRating(a, b)
+      : byRating(a, b));
+  }
+
   function renderSearch() {
     const { params } = getRoute();
-    if (params.get("subject")) state.filters.subject = params.get("subject");
-    if (params.get("level")) state.filters.level = params.get("level");
-    if (params.get("wilaya")) state.filters.wilaya = params.get("wilaya");
+    state.filters = filtersFromParams(params);
     const f = state.filters;
-    const filtered = state.teachers.filter((teacher) => {
+    const filtered = sortTeachers(state.teachers.filter((teacher) => {
+      if (!teacherMatchesName(teacher, f.query)) return false;
       if (f.subject && !teacher.subjects.includes(f.subject)) return false;
       if (f.level && !teacher.levels.includes(f.level)) return false;
       if (f.language && !teacher.languages.includes(f.language)) return false;
@@ -879,7 +944,14 @@
       if (f.maxPrice && teacher.priceDzd > Number(f.maxPrice)) return false;
       if (f.verifiedOnly && teacher.verified !== "verified") return false;
       return true;
-    });
+    }), f.sort);
+    // Empty state still helps: nearest alternatives (same subject or level),
+    // otherwise top-rated teachers.
+    const suggested = filtered.length ? [] : sortTeachers(
+      state.teachers.filter((teacher) =>
+        (f.subject && teacher.subjects.includes(f.subject)) || (f.level && teacher.levels.includes(f.level))),
+      "rating").slice(0, 3);
+    const suggestions = suggested.length ? suggested : sortTeachers(state.teachers, "rating").slice(0, 3);
 
     const app = document.getElementById("app");
     app.innerHTML = `
@@ -887,7 +959,11 @@
         <div class="container search-layout">
           <aside class="surface-card filter-panel">
             <h2 style="margin-top:0; font-size:1.2rem;">${t("filterTitle")}</h2>
-
+            <form id="search-filters-form">
+            <div class="form-group">
+              <label class="form-label" for="f-query">${t("filterName")}</label>
+              <input type="search" class="form-control" id="f-query" value="${escapeHtml(f.query)}" placeholder="${t("filterNamePlaceholder")}" autocomplete="off" maxlength="80" />
+            </div>
             <div class="form-group">
               <label class="form-label" for="f-subject">${t("filterSubject")}</label>
               <select class="form-control" id="f-subject">
@@ -895,7 +971,6 @@
                 ${window.MADRASATI_DATA.subjects.map((s) => `<option value="${s.id}" ${f.subject === s.id ? "selected" : ""}>${s.symbol} ${s[state.lang]}</option>`).join("")}
               </select>
             </div>
-
             <div class="form-group">
               <label class="form-label" for="f-level">${t("filterLevel")}</label>
               <select class="form-control" id="f-level">
@@ -903,7 +978,6 @@
                 ${window.MADRASATI_DATA.levels.map((lv) => `<option value="${lv.id}" ${f.level === lv.id ? "selected" : ""}>${lv[state.lang]}</option>`).join("")}
               </select>
             </div>
-
             <div class="form-group">
               <label class="form-label" for="f-lang">${t("filterLang")}</label>
               <select class="form-control" id="f-lang">
@@ -913,7 +987,6 @@
                 <option value="en" ${f.language === "en" ? "selected" : ""}>${t("langEn")}</option>
               </select>
             </div>
-
             <div class="form-group">
               <label class="form-label" for="f-mode">${t("filterMode")}</label>
               <select class="form-control" id="f-mode">
@@ -922,7 +995,6 @@
                 <option value="in_person" ${f.mode === "in_person" ? "selected" : ""}>${t("modeInPerson")}</option>
               </select>
             </div>
-
             <div class="form-group">
               <label class="form-label" for="f-wilaya">${t("filterWilaya")}</label>
               <select class="form-control" id="f-wilaya">
@@ -930,54 +1002,139 @@
                 ${(window.MADRASATI_DATA.wilayas || []).map((w) => `<option value="${w.code}" ${Number(f.wilaya) === w.code ? "selected" : ""}>${w.code} — ${escapeHtml(w[state.lang] || w.ar)}</option>`).join("")}
               </select>
             </div>
-
             <div class="form-group">
               <label class="form-label" for="f-price">${t("filterMaxPrice")}: <strong>${f.maxPrice}</strong></label>
-              <input type="range" id="f-price" min="600" max="2500" step="100" value="${f.maxPrice}" />
+              <input type="range" id="f-price" min="600" max="2500" step="100" value="${f.maxPrice}" aria-valuetext="${f.maxPrice} ${t("currency")}" />
             </div>
-
             <div class="form-group" style="flex-direction:row; align-items:center; gap:8px;">
               <input type="checkbox" id="f-verified" ${f.verifiedOnly ? "checked" : ""} style="width:20px; height:20px;" />
               <label for="f-verified" class="form-label" style="margin:0;">${t("filterVerifiedOnly")}</label>
             </div>
-
             <button type="button" class="btn btn-secondary" id="f-reset" style="width:100%;">${t("filterReset")}</button>
+            </form>
           </aside>
 
           <div>
-            <div class="section-header" style="margin-bottom:18px;">
-              <h1 class="section-title" style="margin:0;">${filtered.length} ${t("resultsCount")}</h1>
+            <div class="search-results-head">
+              <h1 class="section-title" style="margin:0;" aria-live="polite">${filtered.length} ${t("resultsCount")}</h1>
+              <div class="form-group search-sort">
+                <label class="form-label" for="f-sort">${t("sortLabel")}</label>
+                <select class="form-control" id="f-sort">
+                  <option value="rating" ${f.sort === "rating" ? "selected" : ""}>${t("sortRating")}</option>
+                  <option value="reviews" ${f.sort === "reviews" ? "selected" : ""}>${t("sortReviews")}</option>
+                  <option value="priceAsc" ${f.sort === "priceAsc" ? "selected" : ""}>${t("sortPriceAsc")}</option>
+                  <option value="priceDesc" ${f.sort === "priceDesc" ? "selected" : ""}>${t("sortPriceDesc")}</option>
+                </select>
+              </div>
             </div>
-            ${
-              filtered.length === 0
-                ? `<div class="surface-card"><p>${t("noResults")}</p></div>`
-                : `<div class="grid-2">${filtered.map(renderTeacherCard).join("")}</div>`
-            }
+            ${filtered.length === 0 ? `
+              <div class="surface-card empty-search">
+                <h2 style="margin-top:0;">${t("noResults")}</h2>
+                <p class="section-desc">${t("emptyHint")}</p>
+                <button type="button" class="btn btn-soft btn-sm" id="empty-reset">${t("filterReset")}</button>
+                <form id="teacher-request-form" class="teacher-request-form" novalidate>
+                  <h3>${t("requestTeacherTitle")}</h3>
+                  <p class="section-desc">${t("requestTeacherDesc")}</p>
+                  <div class="grid-2" style="gap:10px;">
+                    <div class="form-group"><label class="form-label" for="req-email">${t("requestEmailLabel")}</label>
+                      <input type="email" dir="ltr" autocomplete="email" class="form-control" id="req-email" required /></div>
+                    <div class="form-group"><label class="form-label" for="req-subject">${t("filterSubject")}</label>
+                      <select class="form-control" id="req-subject"><option value="">${t("allOption")}</option>
+                      ${window.MADRASATI_DATA.subjects.map((s) => `<option value="${s.id}" ${f.subject === s.id ? "selected" : ""}>${s.symbol} ${s[state.lang]}</option>`).join("")}</select></div>
+                    <div class="form-group"><label class="form-label" for="req-level">${t("filterLevel")}</label>
+                      <select class="form-control" id="req-level"><option value="">${t("allOption")}</option>
+                      ${window.MADRASATI_DATA.levels.map((lv) => `<option value="${lv.id}" ${f.level === lv.id ? "selected" : ""}>${lv[state.lang]}</option>`).join("")}</select></div>
+                    <div class="form-group"><label class="form-label" for="req-wilaya">${t("filterWilaya")}</label>
+                      <select class="form-control" id="req-wilaya"><option value="">${t("allOption")}</option>
+                      ${(window.MADRASATI_DATA.wilayas || []).map((w) => `<option value="${w.code}" ${Number(f.wilaya) === w.code ? "selected" : ""}>${w.code} — ${escapeHtml(w[state.lang] || w.ar)}</option>`).join("")}</select></div>
+                  </div>
+                  <div class="form-group"><label class="form-label" for="req-note">${t("requestNoteLabel")}</label>
+                    <textarea class="form-control" id="req-note" rows="2" maxlength="500"></textarea></div>
+                  <div class="sr-only" aria-hidden="true"><label>Website<input type="text" id="req-website" tabindex="-1" autocomplete="off" /></label></div>
+                  <label style="display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="req-consent" required style="width:20px;height:20px;" /> ${t("requestConsentLabel")}</label>
+                  <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;">${t("requestSubmitBtn")}</button>
+                  <p class="section-desc" id="req-status" role="status" aria-live="polite"></p>
+                </form>
+              </div>
+              <h2 class="section-title" style="font-size:1.25rem;">${t("suggestedTeachers")}</h2>
+              <div class="grid-2">${suggestions.map(renderTeacherCard).join("")}</div>`
+              : `<div class="grid-2">${filtered.map(renderTeacherCard).join("")}</div>`}
           </div>
         </div>
       </section>
     `;
 
-    ["f-subject", "f-level", "f-lang", "f-mode", "f-wilaya", "f-price", "f-verified"].forEach((id) => {
-      document.getElementById(id).addEventListener("change", () => {
-        state.filters = {
-          subject: document.getElementById("f-subject").value,
-          level: document.getElementById("f-level").value,
-          language: document.getElementById("f-lang").value,
-          mode: document.getElementById("f-mode").value,
-          wilaya: document.getElementById("f-wilaya").value,
-          maxPrice: Number(document.getElementById("f-price").value),
-          verifiedOnly: document.getElementById("f-verified").checked
-        };
-        saveState();
-        renderSearch();
-      });
+    const readFilters = () => normalizeFilters({
+      query: document.getElementById("f-query").value,
+      subject: document.getElementById("f-subject").value,
+      level: document.getElementById("f-level").value,
+      language: document.getElementById("f-lang").value,
+      mode: document.getElementById("f-mode").value,
+      wilaya: document.getElementById("f-wilaya").value,
+      maxPrice: Number(document.getElementById("f-price").value),
+      verifiedOnly: document.getElementById("f-verified").checked,
+      sort: document.getElementById("f-sort").value
     });
-
-    document.getElementById("f-reset").addEventListener("click", () => {
-      state.filters = { subject: "", level: "", language: "", mode: "", wilaya: "", maxPrice: 2500, verifiedOnly: false };
+    const applyFilters = (push = true, keepFocus = false) => {
+      state.filters = readFilters();
       saveState();
+      const hash = searchHash(state.filters);
+      // pushState updates the shareable URL without firing hashchange (which
+      // would scroll to top); Back then restores previous filters via hashchange.
+      if (window.location.hash !== hash) {
+        if (push) history.pushState(null, "", hash); else history.replaceState(null, "", hash);
+      }
+      const pos = keepFocus ? document.getElementById("f-query").selectionStart : null;
       renderSearch();
+      renderAdBanner();
+      if (keepFocus) {
+        const input = document.getElementById("f-query");
+        input.focus();
+        try { input.setSelectionRange(pos, pos); } catch (e) {}
+      }
+    };
+    document.getElementById("search-filters-form").addEventListener("submit", (e) => { e.preventDefault(); applyFilters(); });
+    ["f-subject", "f-level", "f-lang", "f-mode", "f-wilaya", "f-price", "f-verified", "f-sort"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", () => applyFilters());
+    });
+    let queryTimer = null;
+    document.getElementById("f-query").addEventListener("input", () => {
+      clearTimeout(queryTimer);
+      queryTimer = setTimeout(() => applyFilters(false, true), 350);
+    });
+    const resetFilters = () => {
+      state.filters = defaultFilters();
+      saveState();
+      if (window.location.hash !== "#/search") history.pushState(null, "", "#/search");
+      renderSearch();
+      renderAdBanner();
+    };
+    document.getElementById("f-reset").addEventListener("click", resetFilters);
+    const emptyReset = document.getElementById("empty-reset");
+    if (emptyReset) emptyReset.addEventListener("click", resetFilters);
+    const requestForm = document.getElementById("teacher-request-form");
+    if (requestForm) requestForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const status = document.getElementById("req-status");
+      const email = document.getElementById("req-email").value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !document.getElementById("req-consent").checked) {
+        status.textContent = t("requestFailedMsg"); return;
+      }
+      const btn = requestForm.querySelector("button[type=submit]");
+      btn.disabled = true;
+      try {
+        const { ok } = await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({
+          action: "teacher_request", email,
+          subject: document.getElementById("req-subject").value,
+          level: document.getElementById("req-level").value,
+          wilaya: document.getElementById("req-wilaya").value,
+          note: document.getElementById("req-note").value,
+          consent: true, website: document.getElementById("req-website").value
+        })});
+        status.textContent = ok ? t("requestSentMsg") : t("requestFailedMsg");
+        if (ok) requestForm.reset();
+      } catch (err) { status.textContent = t("requestFailedMsg"); }
+      btn.disabled = false;
     });
   }
 
@@ -1191,8 +1348,8 @@
       <div class="surface-card" style="padding:12px;margin-bottom:14px"><strong>${t("guardianTitle")}</strong><p class="section-desc">${t("guardianDesc")}</p>
       <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="b-is-minor" /> ${t("isMinorLabel")}</label>
       <div id="b-guardian-fields" style="display:none;gap:8px;margin-top:10px">
-        <input class="form-control" id="b-guardian-name" placeholder="${t("guardianNameLabel")}" />
-        <input class="form-control" id="b-guardian-wa" dir="ltr" placeholder="${t("guardianWhatsappLabel")}" />
+        <div class="form-group"><label class="form-label" for="b-guardian-name">${t("guardianNameLabel")}</label><input class="form-control" id="b-guardian-name" autocomplete="name" /></div>
+        <div class="form-group"><label class="form-label" for="b-guardian-wa">${t("guardianWhatsappLabel")}</label><input class="form-control" id="b-guardian-wa" dir="ltr" type="tel" autocomplete="tel" /></div>
         <label style="display:flex;gap:8px"><input type="checkbox" id="b-guardian-consent" /> ${t("guardianConsentLabel")}</label>
       </div></div>
       <p class="section-desc">${t("trialOnceNote")}</p>
@@ -1872,6 +2029,16 @@
         </div>
 
         <div class="surface-card" style="margin-bottom:24px;">
+          <h2 style="margin-top:0;">${t("adminTeacherRequestsTitle")} (${(state.adminTeacherRequests || []).length})</h2>
+          ${(state.adminTeacherRequests || []).length === 0 ? `<p class="section-desc">${t("noTeacherRequests")}</p>` :
+            state.adminTeacherRequests.map((r) => `<div class="notebook-card" style="padding:12px 16px;margin-bottom:8px;">
+              <strong dir="ltr">${escapeHtml(r.contact_email)}</strong>
+              <span class="section-desc"> • ${escapeHtml(r.subject_id ? getSubject(r.subject_id)[state.lang] : "—")} • ${escapeHtml(r.level_id ? getLevel(r.level_id)[state.lang] : "—")}${r.wilaya_code ? " • " + Number(r.wilaya_code) : ""} • ${escapeHtml(String(r.created_at || "").slice(0, 10))}</span>
+              ${r.note ? `<p class="section-desc" style="margin:6px 0 0;">${escapeHtml(r.note)}</p>` : ""}
+            </div>`).join("")}
+        </div>
+
+        <div class="surface-card" style="margin-bottom:24px;">
           <h2 style="margin-top:0;">📢 ${t("adminAdsTitle")}</h2>
           <p class="section-desc" style="margin-bottom:14px;">${t("noAdsInPrivateNote")}</p>
           <form id="admin-add-ad-form" style="display:grid; gap:10px; margin-bottom:16px;">
@@ -2539,8 +2706,8 @@
                     ? `<div class="surface-card" style="padding:12px;margin-bottom:14px"><strong>${t("guardianTitle")}</strong><p class="section-desc">${t("guardianDesc")}</p>
                       <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="a-is-minor" /> ${t("isMinorLabel")}</label>
                       <div id="a-guardian-fields" style="display:none;gap:8px;margin-top:10px">
-                        <input class="form-control" id="a-guardian-name" placeholder="${t("guardianNameLabel")}" />
-                        <input class="form-control" id="a-guardian-wa" dir="ltr" placeholder="${t("guardianWhatsappLabel")}" />
+                        <div class="form-group"><label class="form-label" for="a-guardian-name">${t("guardianNameLabel")}</label><input class="form-control" id="a-guardian-name" autocomplete="name" /></div>
+                        <div class="form-group"><label class="form-label" for="a-guardian-wa">${t("guardianWhatsappLabel")}</label><input class="form-control" id="a-guardian-wa" dir="ltr" type="tel" autocomplete="tel" /></div>
                         <label style="display:flex;gap:8px"><input type="checkbox" id="a-guardian-consent" /> ${t("guardianConsentLabel")}</label>
                       </div></div>`
                     : ""
@@ -2972,8 +3139,10 @@
                 <h3>${t("footerContact")}</h3>
                 <p class="section-desc" style="margin-bottom:10px;">Email: <strong dir="ltr">yac13inem@gmail.com</strong></p>
                 <form id="contact-support-form" style="display:grid; gap:10px;">
-                  <input type="email" class="form-control" id="c-email" placeholder="${t("gmailPlaceholder")}" required />
-                  <textarea class="form-control" id="c-msg" rows="3" placeholder="..." required style="min-height:80px;"></textarea>
+                  <div class="form-group"><label class="form-label" for="c-email">${t("contactEmailLabel")}</label>
+                  <input type="email" dir="ltr" autocomplete="email" class="form-control" id="c-email" placeholder="${t("gmailPlaceholder")}" required /></div>
+                  <div class="form-group"><label class="form-label" for="c-msg">${t("contactMessageLabel")}</label>
+                  <textarea class="form-control" id="c-msg" rows="3" required style="min-height:80px;"></textarea></div>
                   <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;">${t("footerContact")}</button>
                 </form>
               </div>

@@ -1521,3 +1521,17 @@ html[dir="ltr"] .ruled-callout {
 /* Parent progress rows */
 .progress-row { display: flex; align-items: center; gap: 12px; }
 .progress-row > span { min-width: 140px; font-size: 0.9rem; }
+
+/* Trial fixes: RTL numbering, registration checkbox, slot dates */
+ol { unicode-bidi: isolate; }
+html[dir="rtl"] ol { direction: rtl; text-align: right; }
+html[dir="rtl"] ol li::marker { unicode-bidi: isolate; }
+.auth-steps li span { direction: ltr; unicode-bidi: isolate; }
+.auth-accept-row { flex-direction: row; align-items: flex-start; gap: 10px; margin-bottom: 16px; }
+.auth-accept-row input[type="checkbox"] { flex: 0 0 22px; width: 22px; height: 22px; margin-top: 2px; accent-color: var(--blue-primary); cursor: pointer; }
+.auth-accept-copy { font-size: .86rem; color: var(--text-secondary); line-height: 1.6; }
+.auth-accept-copy label { cursor: pointer; }
+.auth-accept-links a { color: var(--blue-primary); text-decoration: underline; }
+input[type="checkbox"] { accent-color: var(--blue-primary); }
+.slot-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.slot-date { font-size: .78rem; opacity: .82; font-weight: 600; }

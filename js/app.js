@@ -108,6 +108,37 @@
     return dict[key] || key;
   }
 
+  // Teacher payment/commission terms are private to teachers and admin.
+  // Students and guests only ever see student pricing; the public teach
+  // recruitment page is the one deliberate exception.
+  function canSeeTeacherPaymentDetails() {
+    return Boolean(state.currentUser && (state.currentUser.role === "teacher" || state.currentUser.role === "admin"));
+  }
+  function paymentNoteText() {
+    return t(canSeeTeacherPaymentDetails() ? "teacherPaymentPhaseNote" : "paymentPhaseNote");
+  }
+  // Strip teacher commission / paid-featuring clauses from legal & FAQ text
+  // for students and guests; teachers and admin see the full terms.
+  function studentSafeTermsText(text) {
+    if (canSeeTeacherPaymentDetails()) return text;
+    return String(text)
+      .replace("، والمنصة تأخذ عمولة 10% من الأستاذ بعد شهره الأول المجاني، وفقط إذا حصل على تلاميذ؛ إن لم يحصل على تلاميذ فلا عمولة", "")
+      .replace("، والإبراز المدفوع يُفعَّل لاحقًا ويُعلَّم بوضوح", "")
+      .replace("لا تُحتسب الحصة ولا عمولة عليها،", "لا تُحتسب الحصة،")
+      .replace("، حمايةً للطرفين وللعمولة", "، حمايةً للطرفين")
+      .replace(" ; la plateforme prend une commission de 10 % à l’enseignant après son premier mois gratuit, uniquement s’il obtient des élèves — sans élèves, aucune commission", "")
+      .replace(", mise en avant payante activée plus tard et clairement signalée", "")
+      .replace("aucune commission n'est due ; ", "")
+      .replace(", pour protéger les deux parties et la commission", ", pour protéger les deux parties")
+      .replace("; the platform takes a 10% commission from the teacher after the teacher’s free first month, only if the teacher gets students — no students, no commission", "")
+      .replace(", and paid featuring will be enabled later and clearly labelled", "")
+      .replace("and no commission is due; ", "")
+      .replace(", protecting both parties and the commission", ", protecting both parties");
+  }
+  function isTeacherPaymentFaqItem([q]) {
+    return /كم تأخذ المنصة|combien prend la plateforme|how much does the platform take/i.test(q);
+  }
+
   // Strict XSS escaping for any user-provided text rendered into HTML
   function escapeHtml(str) {
     return String(str ?? "")
@@ -595,7 +626,7 @@
           </div>
           <div>
             <h4>${t("navPricing")}</h4>
-            <p class="section-desc">${t("paymentPhaseNote")}</p>
+            <p class="section-desc">${paymentNoteText()}</p>
           </div>
         </div>
         <div class="footer-bottom">
@@ -1341,7 +1372,7 @@
 
               <div class="surface-card" id="booking-summary" style="padding:14px; margin-bottom:14px;" aria-live="polite"></div>
               <button type="button" class="btn btn-primary" id="open-booking-btn" style="width:100%;">${t("bookNow")}</button>
-              <p class="section-desc" style="font-size:0.84rem; margin-top:12px;">${t("paymentPhaseNote")}</p>
+              <p class="section-desc" style="font-size:0.84rem; margin-top:12px;">${paymentNoteText()}</p>
             </div>
           </div>
         </div>
@@ -1461,7 +1492,7 @@
       <p class="section-desc" style="margin-bottom:16px;">${escapeHtml(l(teacher.name))} — <strong>${escapeHtml(slotText)}</strong></p>
 
       <div class="surface-card" style="padding:12px 14px; margin-bottom:14px; border-color:var(--accent-gold-border); background:var(--accent-gold-bg); color:var(--accent-gold-text); font-size:0.86rem; font-weight:600;">
-        ${t("firstBookingFreeNote")}
+        ${t(canSeeTeacherPaymentDetails() ? "teacherFirstBookingFreeNote" : "firstBookingFreeNote")}
       </div>
 
       <div class="form-group">
@@ -1530,7 +1561,7 @@
         </div>
       </div>
 
-      <p class="section-desc" style="font-size:0.84rem; margin-bottom:18px;">${t("paymentPhaseNote")}</p>
+      <p class="section-desc" style="font-size:0.84rem; margin-bottom:18px;">${paymentNoteText()}</p>
 
       <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
         <button type="button" class="btn btn-secondary" id="close-modal-btn">${t("cancelBtn")}</button>
@@ -1645,14 +1676,14 @@
           <div class="section-header">
             <div>
               <h1 class="section-title">${t("pricingTitle")}</h1>
-              <p class="section-desc">${t("pricingDesc")}</p>
+              <p class="section-desc">${t(canSeeTeacherPaymentDetails() ? "teacherPricingDesc" : "pricingDesc")}</p>
             </div>
           </div>
 
-          <div class="ruled-callout" style="margin-bottom:24px;">
+          ${canSeeTeacherPaymentDetails() ? `<div class="ruled-callout" style="margin-bottom:24px;">
             <h2 style="margin-top:0;">${t("launchCommissionTitle")}</h2>
             <p class="section-desc" style="margin:0;">${t("launchCommissionDesc")}</p>
-          </div>
+          </div>` : ""}
 
           <h2 class="section-title" style="font-size:1.25rem;">${t("revenueModelTitle")}</h2>
           <div class="grid-3 revenue-model-grid" style="margin-bottom:24px;">
@@ -1666,11 +1697,11 @@
               <h3>${t("trialCardTitle")}</h3>
               <p class="section-desc">${t("trialCardDesc")}</p>
             </div>
-            <div class="surface-card revenue-card">
+            ${canSeeTeacherPaymentDetails() ? `<div class="surface-card revenue-card">
               <div class="subject-anim-box" aria-hidden="true">${getSubjectAnimSvg("economics")}</div>
               <h3>${t("featuredCardTitle")}</h3>
               <p class="section-desc">${t("featuredCardDesc")}</p>
-            </div>
+            </div>` : ""}
           </div>
 
           <div class="grid-2" style="margin-bottom:24px;">
@@ -1683,22 +1714,22 @@
               <ul style="padding-inline-start:20px; color:var(--text-secondary); line-height:1.9;">
                 <li>${t("freeBullet1")}</li>
                 <li>${t("freeBullet2")}</li>
-                <li>${t("freeBullet3")}</li>
+                ${canSeeTeacherPaymentDetails() ? `<li>${t("freeBullet3")}</li>` : ""}
               </ul>
             </div>
 
             <div class="notebook-card" style="border-color:var(--primary);">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <h2 style="margin:0;">${t("paidPlanTitle")}</h2>
+                <h2 style="margin:0;">${t(canSeeTeacherPaymentDetails() ? "teacherPaidPlanTitle" : "paidPlanTitle")}</h2>
                 ${activePlan === "paid" ? `<span class="badge badge-gold">${t("currentPlanBadge")}</span>` : ""}
               </div>
               <p class="price-tag" style="font-size:1.25rem; margin:14px 0 4px;">${t("paidPlanPriceStudent")}</p>
-              <p class="price-tag" style="font-size:1.25rem; margin:0 0 14px;">${t("paidPlanPriceTeacher")}</p>
+              ${canSeeTeacherPaymentDetails() ? `<p class="price-tag" style="font-size:1.25rem; margin:0 0 14px;">${t("paidPlanPriceTeacher")}</p>` : ""}
               <ul style="padding-inline-start:20px; color:var(--text-secondary); line-height:1.9; margin-bottom:20px;">
                 <li>${t("paidBullet1")}</li>
-                <li>${t("paidBullet2")}</li>
+                ${canSeeTeacherPaymentDetails() ? `<li>${t("paidBullet2")}</li>
                 <li>${t("paidBullet3")}</li>
-                <li>${t("teacherAnalyticsBullet")}</li>
+                <li>${t("teacherAnalyticsBullet")}</li>` : ""}
                 <li>${t("studentSaveTeachersBullet")}</li>
               </ul>
               ${state.currentUser && activePlan === "free" ? `
@@ -3206,7 +3237,7 @@
           <div class="ruled-callout">
             <h1 class="section-title">${escapeHtml(content.title)}</h1>
             <div style="display:grid; gap:14px; margin-top:20px;">
-              ${content.items.map(([h, p]) => `<div class="surface-card"><h3 style="margin-top:0;">${escapeHtml(h)}</h3><p class="section-desc" style="margin:0;">${escapeHtml(p)}</p></div>`).join("")}
+              ${content.items.map(([h, p]) => `<div class="surface-card"><h3 style="margin-top:0;">${escapeHtml(h)}</h3><p class="section-desc" style="margin:0;">${escapeHtml(studentSafeTermsText(p))}</p></div>`).join("")}
             </div>
           </div>
         </div>
@@ -3359,10 +3390,10 @@
             <h1 class="section-title">${escapeHtml(content.title)}</h1>
             <p class="section-desc">${escapeHtml(content.intro)}</p>
             <div class="faq-list">
-              ${content.items.map(([q, a], i) => `
+              ${content.items.filter((item) => canSeeTeacherPaymentDetails() || !isTeacherPaymentFaqItem(item)).map(([q, a], i) => `
                 <details class="surface-card faq-item"${i === 0 ? " open" : ""}>
                   <summary>${escapeHtml(q)}</summary>
-                  <p class="section-desc">${escapeHtml(a)}</p>
+                  <p class="section-desc">${escapeHtml(studentSafeTermsText(a))}</p>
                 </details>`).join("")}
             </div>
           </div>
@@ -3592,7 +3623,7 @@
               </div>
               <div class="surface-card">
                 <h3>${t("footerTerms")}</h3>
-                <p class="section-desc">${t("paymentPhaseNote")}</p>
+                <p class="section-desc">${paymentNoteText()}</p>
                 <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
                   <a href="#/terms" class="btn btn-soft btn-sm">${t("footerTerms")}</a>
                   <a href="#/refund-policy" class="btn btn-soft btn-sm">${t("footerRefund")}</a>
@@ -3682,7 +3713,7 @@
       "/faq": "footerFaq", "/about": "navAbout",
       "/teach": "navTeach", "/resources": "navResources"
     };
-    const descriptions = { "/exams": "examsDesc", "/pricing": "pricingDesc" };
+    const descriptions = { "/exams": "examsDesc", "/pricing": canSeeTeacherPaymentDetails() ? "teacherPricingDesc" : "pricingDesc" };
     let label = titles[path] ? t(titles[path]) : "";
     if (path === "/teacher") label = l(getTeacher(params.get("id")).name);
     else if (!label && path !== "/" && path !== "") label = t("notFoundTitle");

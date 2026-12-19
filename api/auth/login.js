@@ -21,7 +21,7 @@ export default async function handler(req, res) {
   const sql = getSql();
   if (sql) {
     await ensureBookingsTable(sql);
-    const rows = await sql`SELECT id, name, email, password_hash, role, whatsapp FROM users WHERE email = ${cleanEmail} LIMIT 1`;
+    const rows = await sql`SELECT id, name, email, password_hash, role, whatsapp, teacher_profile_id FROM users WHERE email = ${cleanEmail} LIMIT 1`;
     if (rows.length > 0 && verifyPasswordScrypt(password, rows[0].password_hash)) {
       const r = rows[0];
       matchedUser = {
@@ -29,7 +29,7 @@ export default async function handler(req, res) {
         name: r.name,
         email: r.email,
         role: r.role === "teacher" ? "teacher" : "student",
-        teacherId: r.role === "teacher" ? r.id : "",
+        teacherId: r.role === "teacher" ? (r.teacher_profile_id || r.id) : "",
         whatsapp: r.whatsapp || "",
         photoUrl: "",
         plan: "free",

@@ -631,55 +631,6 @@
     return svgs[subjectId] || svgs.math;
   }
 
-  // Stylized pupils/students learning remotely (inline SVG illustration,
-  // no real photos of children, no external assets). Faceless figures with
-  // floating science/subject symbols; CSS animates them gently.
-  function getStudentsSceneSvg() {
-    return `<svg class="students-scene" viewBox="0 0 320 170" role="img" aria-label="${t("studentsSceneCaption")}" fill="none">
-      <circle class="scene-orbit" cx="160" cy="86" r="74" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="4 7"/>
-      <g class="scene-float scene-float-a" stroke="var(--blue-primary)" stroke-width="2" stroke-linecap="round">
-        <ellipse cx="52" cy="38" rx="17" ry="7" transform="rotate(28 52 38)"/>
-        <ellipse cx="52" cy="38" rx="17" ry="7" transform="rotate(-28 52 38)"/>
-        <circle cx="52" cy="38" r="3.2" fill="var(--blue-primary)" stroke="none"/>
-      </g>
-      <g class="scene-float scene-float-b" stroke="var(--primary)" stroke-width="2.2" stroke-linecap="round">
-        <path d="M262 30h-14l7 9-7 9h14"/><circle cx="266" cy="52" r="3"/>
-      </g>
-      <g class="scene-float scene-float-c" stroke="#B9770E" stroke-width="2" stroke-linecap="round">
-        <path d="M286 84h-11a3 3 0 0 0-3 3v15a2 2 0 0 1 2-2h12V84z"/>
-        <path d="M250 84h11a3 3 0 0 1 3 3v15a2 2 0 0 0-2-2h-12V84z"/>
-      </g>
-      <text class="scene-symbol scene-float-b" x="30" y="104" font-size="17" fill="var(--primary)">π</text>
-      <text class="scene-symbol scene-float-a" x="282" y="140" font-size="15" fill="var(--blue-primary)">√x</text>
-      <text class="scene-symbol scene-float-c" x="140" y="26" font-size="14" fill="#B9770E">E=mc²</text>
-      <!-- pupil with book -->
-      <g class="scene-bob">
-        <circle cx="96" cy="86" r="15" fill="#F2C49B"/>
-        <path d="M81 84a15 15 0 0 1 30 0l-2-9a15 11 0 0 0-26 0z" fill="#3B2F2F"/>
-        <path d="M74 132c2-18 10-27 22-27s20 9 22 27z" fill="var(--primary)"/>
-        <path d="M78 122h16a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H78z" fill="#FFFFFF" stroke="var(--border)"/>
-        <path d="M114 122H98a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h17z" fill="#FFFFFF" stroke="var(--border)"/>
-      </g>
-      <!-- student with laptop -->
-      <g class="scene-bob scene-bob-delay">
-        <circle cx="224" cy="80" r="16" fill="#C68642"/>
-        <path d="M208 78a16 16 0 0 1 32 0l-1-8a16 12 0 0 0-30 0z" fill="#1F2937"/>
-        <path d="M200 132c2-20 11-30 24-30s22 10 24 30z" fill="var(--blue-primary)"/>
-        <rect x="202" y="116" width="44" height="28" rx="3" fill="#E8EEF4" stroke="var(--blue-primary)" stroke-width="2"/>
-        <path class="scene-pulse-line" d="M210 130h8l3-6 4 10 3-4h10" stroke="var(--primary)" stroke-width="2" stroke-linecap="round"/>
-        <rect x="196" y="144" width="56" height="5" rx="2.5" fill="var(--blue-primary)"/>
-      </g>
-      <!-- small pupil raising hand -->
-      <g class="scene-bob">
-        <circle cx="160" cy="104" r="12" fill="#FFDBAC"/>
-        <path d="M148 102a12 12 0 0 1 24 0l-2-7a12 9 0 0 0-20 0z" fill="#5B3A29"/>
-        <path d="M142 140c2-15 8-22 18-22s16 7 18 22z" fill="#B9770E"/>
-        <path class="scene-wave" d="M176 122l12-16" stroke="#B9770E" stroke-width="6" stroke-linecap="round"/>
-      </g>
-      <line x1="40" y1="152" x2="280" y2="152" stroke="var(--border)" stroke-width="2" stroke-linecap="round"/>
-    </svg>`;
-  }
-
   function getWeightedScore(teacher) {
     const m = 10;
     const C = 4.3;
@@ -821,6 +772,7 @@
         <div class="footer-bottom">
           <span>${t("copyright")}</span>
           <span>Edahabia • CIB • Jitsi Meet</span>
+          <span>${t("photoCredit")}</span>
         </div>
       </div>
     `;
@@ -910,67 +862,51 @@
 
     const app = document.getElementById("app");
     app.innerHTML = `
-      <!-- Hero -->
-      <section class="hero">
-        <div class="container hero-grid">
-          <div>
-            <h1 class="hero-title">${t("heroTitle")}</h1>
-            <p class="hero-subtitle">${t("heroSubtitle")}</p>
-
-            <form class="hero-search-box" id="hero-search-form">
-              <select class="form-control" id="hero-subject" aria-label="${t("searchSubjectPlaceholder")}">
-                <option value="">${t("searchSubjectPlaceholder")}</option>
-                ${subjectsOpts}
-              </select>
-              <select class="form-control" id="hero-level" aria-label="${t("searchLevelPlaceholder")}">
-                <option value="">${t("searchLevelPlaceholder")}</option>
-                ${levelsOpts}
-              </select>
-              <button type="submit" class="btn btn-primary">${t("searchBtn")}</button>
-            </form>
-
-            <p class="hero-teacher-link"><a href="#/teach">${t("ctaJoinTeacher")}</a></p>
-          </div>
-
-          <div class="hero-visual-card">
-            <figure class="students-scene-wrap">
-              ${getStudentsSceneSvg()}
-              <figcaption>${t("studentsSceneCaption")}</figcaption>
-            </figure>
-            <div class="commute-compare">
-              <div class="compare-item">
-                <span class="subject-symbol compare-icon compare-icon-old">${icon("x")}</span>
-                <div>
-                  <strong>${t("commuteOldTitle")}</strong>
-                  <p class="section-desc compare-desc">${t("commuteOldDesc")}</p>
-                </div>
-              </div>
-              <div class="compare-item highlight">
-                <span class="subject-symbol compare-icon compare-icon-new">${icon("check")}</span>
-                <div>
-                  <strong>${t("commuteNewTitle")}</strong>
-                  <p class="section-desc compare-desc">${t("commuteNewDesc")}</p>
-                </div>
-              </div>
+      <!-- Hero: one real photograph, one search, true facts only -->
+      <section class="hero home-hero">
+        <div class="container">
+          <div class="home-hero-grid">
+            <div class="home-hero-copy">
+              <h1 class="hero-title">${t("heroTitle")}</h1>
+              <p class="hero-subtitle">${t("heroSubtitle")}</p>
+              <p class="hero-teacher-link"><a href="#/teach">${t("ctaJoinTeacher")}</a></p>
             </div>
+            <figure class="home-hero-photo">
+              <img src="assets/photos/study-desk.webp" alt="${t("photoAltDesk")}" width="960" height="720" fetchpriority="high" data-source="stand-in" data-subject="quiet study desk with laptop and notebook" />
+            </figure>
           </div>
+          <form class="hero-search-box home-search" id="hero-search-form">
+            <select class="form-control" id="hero-subject" aria-label="${t("searchSubjectPlaceholder")}">
+              <option value="">${t("searchSubjectPlaceholder")}</option>
+              ${subjectsOpts}
+            </select>
+            <select class="form-control" id="hero-level" aria-label="${t("searchLevelPlaceholder")}">
+              <option value="">${t("searchLevelPlaceholder")}</option>
+              ${levelsOpts}
+            </select>
+            <button type="submit" class="btn btn-primary">${t("searchBtn")}</button>
+          </form>
+          <ul class="home-facts">
+            <li>${t("heroFactWilayas")}</li>
+            <li>${t("heroFactPrice")}</li>
+            <li>${t("heroFactFree")}</li>
+            <li>${t("heroFactDirect")}</li>
+          </ul>
         </div>
       </section>
 
-      <!-- Levels -->
-      <section class="section section-paper">
-        <div class="container">
-          <div class="section-header">
-            <div>
-              <h2 class="section-title">${t("levelsTitle")}</h2>
-              <p class="section-desc">${t("levelsDesc")}</p>
-            </div>
+      <!-- Levels: a ledger, not four cards -->
+      <section class="section home-levels">
+        <div class="container home-split">
+          <div class="home-split-head">
+            <h2 class="section-title">${t("levelsTitle")}</h2>
+            <p class="section-desc">${t("levelsDesc")}</p>
           </div>
-          <div class="levels-editorial">
+          <div class="levels-ledger">
             ${window.MADRASATI_DATA.levels
               .map(
                 (lvl) => `
-              <div class="level-card" data-level="${lvl.id}" tabindex="0" role="button">
+              <div class="level-row" data-level="${lvl.id}" tabindex="0" role="button">
                 <h3 class="level-name">${lvl[state.lang]}</h3>
                 <p class="section-desc level-grades">${lvl.grades[state.lang]}</p>
               </div>
@@ -981,8 +917,8 @@
         </div>
       </section>
 
-      <!-- Subjects -->
-      <section class="section section-subjects">
+      <!-- Subjects: a typographic index -->
+      <section class="section home-subjects">
         <div class="container">
           <div class="section-header">
             <div>
@@ -990,12 +926,12 @@
               <p class="section-desc">${t("subjectsDesc")}</p>
             </div>
           </div>
-          <div class="subjects-grid">
+          <div class="subjects-index">
             ${window.MADRASATI_DATA.subjects
               .map(
                 (sub) => `
-              <div class="subject-card" data-subject="${sub.id}" tabindex="0" role="button">
-                <span class="subject-anim-box">${getSubjectAnimSvg(sub.id)}</span>
+              <div class="subject-row" data-subject="${sub.id}" tabindex="0" role="button">
+                <span class="subject-row-symbol" aria-hidden="true">${escapeHtml(sub.symbol)}</span>
                 <strong>${sub[state.lang]}</strong>
               </div>
             `
@@ -1005,8 +941,8 @@
         </div>
       </section>
 
-      <!-- Top Rated Teachers -->
-      <section class="section section-teachers">
+      <!-- Teachers -->
+      <section class="section home-teachers">
         <div class="container">
           <div class="section-header">
             <div>
@@ -1025,18 +961,33 @@
         </div>
       </section>
 
-      <section class="section section-dark"><div class="container"><div class="grid-2">
-        <div class="surface-card"><h2 class="section-title">${t("examsTitle")}</h2><p class="section-desc">${t("examsDesc")}</p><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="#/exams?exam=bac">${t("examBac")}</a><a class="btn btn-soft btn-sm" href="#/exams?exam=bem">${t("examBem")}</a></div></div>
-        <div class="surface-card"><h2 class="section-title">${t("guardianTitle")}</h2><p class="section-desc">${t("guardianDesc")}</p></div>
-      </div></div></section>
-      <!-- Reviews -->
-      <section class="section section-paper">
-        <div class="container">
-          <div class="section-header">
-            <div>
-              <h2 class="section-title">${t("reviewsTitle")}</h2>
-              <p class="section-desc">${t("reviewsDesc")}</p>
+      <!-- Exams + guardian: dark spread with a real notebook page -->
+      <section class="section section-dark home-exams">
+        <div class="container home-exams-grid">
+          <figure class="home-exams-photo">
+            <img src="assets/photos/algebra-notebook.webp" alt="${t("photoAltAlgebra")}" width="340" height="667" loading="lazy" decoding="async" data-source="stand-in" data-subject="handwritten algebra notebook page" />
+          </figure>
+          <div class="home-exams-copy">
+            <h2 class="section-title">${t("examsTitle")}</h2>
+            <p class="section-desc">${t("examsDesc")}</p>
+            <div class="home-exams-actions">
+              <a class="btn btn-primary" href="#/exams?exam=bac">${t("examBac")}</a>
+              <a class="btn btn-soft" href="#/exams?exam=bem">${t("examBem")}</a>
             </div>
+            <div class="home-guardian">
+              <h3>${t("guardianTitle")}</h3>
+              <p class="section-desc">${t("guardianDesc")}</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Reviews: one voice large, the rest quiet -->
+      <section class="section home-reviews">
+        <div class="container home-split">
+          <div class="home-split-head">
+            <h2 class="section-title">${t("reviewsTitle")}</h2>
+            <p class="section-desc">${t("reviewsDesc")}</p>
           </div>
           <div class="reviews-editorial">
             ${state.reviews
@@ -1059,12 +1010,12 @@
         </div>
       </section>
 
-      <!-- How It Works -->
-      <section class="section">
-        <div class="container">
-          <div class="ruled-callout">
+      <!-- How it works: photograph beside the steps -->
+      <section class="section home-how">
+        <div class="container home-how-grid">
+          <div>
             <h2 class="section-title how-title">${t("howItWorksTitle")}</h2>
-            <div class="steps-timeline">
+            <div class="steps-list">
               <div>
                 <h3>${t("step1Title")}</h3>
                 <p class="section-desc">${t("step1Desc")}</p>
@@ -1079,6 +1030,9 @@
               </div>
             </div>
           </div>
+          <figure class="home-how-photo">
+            <img src="assets/photos/writing-notebook.webp" alt="${t("photoAltWriting")}" width="960" height="640" loading="lazy" decoding="async" data-source="stand-in" data-subject="hand writing in an open notebook" />
+          </figure>
         </div>
       </section>
     `;

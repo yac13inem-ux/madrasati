@@ -17,7 +17,7 @@
     authMethod: "gmail", // gmail | phone
     gmailOtpSent: false,
     pendingBookingRedirect: null,
-    pendingBooking: null, // { teacherId, slotIds, savedAt } kept across login
+    pendingBooking: null, // { teacherId, slotIds, bookingType, savedAt } kept across login
     plan: "free", // free | paid
     monthlyBookingsUsed: 0,
     monthlyBookingLimit: 1,
@@ -45,7 +45,8 @@
       sort: "rating"
     },
     selectedSlotId: null,
-    selectedSlotIds: []
+    selectedSlotIds: [],
+    selectedBookingType: "individual" // individual | group | trial
   };
 
   let state = loadState();
@@ -348,6 +349,42 @@
       groupEnabled: teacher.groupEnabled !== false,
       groupMax: Math.max(2, Math.min(30, Number(teacher.groupMax) || 8))
     };
+  }
+  // One booking-type choice everywhere (teacher page summary, login detour
+  // and confirmation modal): individual, group, or a single trial lesson.
+  function normalizeBookingType(teacher, type) {
+    const pricing = teacherPricing(teacher);
+    if (type === "group" && pricing.groupEnabled) return "group";
+    if (type === "trial" && teacher.trialAvailable) return "trial";
+    return "individual";
+  }
+  function bookingTypeUnitPrice(teacher, type) {
+    const pricing = teacherPricing(teacher);
+    return type === "trial" ? 0 : type === "group" ? pricing.group : pricing.individual;
+  }
+  function bookingTypeLabel(type) {
+    return type === "trial" ? t("trialSession") : type === "group" ? t("groupClass") : t("individualClass");
+  }
+  function bookingTypeMinutes(teacher, type) {
+    if (type !== "trial") return 60;
+    const m = String(teacher.trialLabel?.en || "").match(/(\d+)\s*min/);
+    return m ? Number(m[1]) : 20;
+  }
+  // Weekly slots are shown by their next concrete date/time, earliest first,
+  // never in raw catalogue order.
+  function sortedTeacherSlots(teacher) {
+    return [...(teacher.slots || [])].sort((a, b) => {
+      const da = nextSlotDate(teacher, a.id);
+      const db = nextSlotDate(teacher, b.id);
+      if (da && db) return da - db;
+      if (da) return -1;
+      if (db) return 1;
+      return String(a.en || a.ar || "").localeCompare(String(b.en || b.ar || ""));
+    });
+  }
+  function sortSlotIds(teacher, slotIds) {
+    const order = new Map(sortedTeacherSlots(teacher).map((slot, i) => [slot.id, i]));
+    return [...slotIds].sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999));
   }
   function messagesHtml(b) {
     if (!["paid", "completed"].includes(b.status)) return `<p class="section-desc" style="font-size:0.84rem;">🔒 ${t("messagingLockedNote")}</p>`;
@@ -1289,13 +1326,16 @@
     const certs = l(teacher.certificates) || [];
     state.selectedSlotId = null;
     state.selectedSlotIds = [];
+    state.selectedBookingType = "individual";
     // Restore a booking intent saved before the login detour.
     const pending = loadPendingBooking();
     let restoredPending = false;
     if (pending && pending.teacherId === teacher.id) {
-      state.selectedSlotIds = pending.slotIds.filter((sid) =>
+      state.selectedBookingType = normalizeBookingType(teacher, pending.bookingType);
+      state.selectedSlotIds = sortSlotIds(teacher, pending.slotIds.filter((sid) =>
         (teacher.slots || []).some((s) => s.id === sid)
-        && !state.bookings.some((b) => b.teacherId === teacher.id && b.slotId === sid && b.status !== "cancelled"));
+        && !state.bookings.some((b) => b.teacherId === teacher.id && b.slotId === sid && b.status !== "cancelled")));
+      if (state.selectedBookingType === "trial") state.selectedSlotIds = state.selectedSlotIds.slice(0, 1);
       state.selectedSlotId = state.selectedSlotIds[0] || null;
       restoredPending = state.selectedSlotIds.length > 0;
       if (!restoredPending) savePendingBooking(null);
@@ -1372,11 +1412,20 @@
                 ${teacher.trialAvailable ? `<span class="badge badge-gold">${l(teacher.trialLabel)}</span>` : ""}
               </div>
 
+              <div class="form-group">
+                <label class="form-label" for="booking-type-select">${t("bookingTypeLabel")}</label>
+                <select class="form-control" id="booking-type-select">
+                  <option value="individual" ${state.selectedBookingType === "individual" ? "selected" : ""}>${t("individualClass")} — ${teacherPricing(teacher).individual.toLocaleString()} ${t("currency")} / 60 ${t("minutesLabel")}</option>
+                  ${teacherPricing(teacher).groupEnabled ? `<option value="group" ${state.selectedBookingType === "group" ? "selected" : ""}>${t("groupClass")} — ${teacherPricing(teacher).group.toLocaleString()} ${t("currency")} ${t("perStudent")} (≤${teacherPricing(teacher).groupMax}) / 60 ${t("minutesLabel")}</option>` : ""}
+                  ${teacher.trialAvailable ? `<option value="trial" ${state.selectedBookingType === "trial" ? "selected" : ""}>${t("trialSession")} — ${escapeHtml(l(teacher.trialLabel))} (0 ${t("currency")})</option>` : ""}
+                </select>
+                <p class="section-desc" id="booking-type-hint" style="font-size:0.84rem; margin:6px 0 0;">${state.selectedBookingType === "trial" ? t("trialOnceNote") : t("multiSlotHint")}</p>
+              </div>
+
               <h3 style="margin:0 0 8px; font-size:1.05rem;">${t("availabilityTitle")}</h3>
-              <p class="section-desc" style="font-size:0.84rem; margin:0 0 10px;">${t("multiSlotHint")}</p>
               <button type="button" class="btn btn-soft btn-sm" id="auto-pick-slot-btn" style="width:100%; margin-bottom:12px;">⚡ ${t("autoPickSlotBtn")}</button>
               <div class="slot-grid" id="slot-grid" style="margin-bottom:18px;">
-                ${teacher.slots
+                ${sortedTeacherSlots(teacher)
                   .map((slot) => {
                     const isTaken = state.bookings.some(
                       (b) => b.teacherId === teacher.id && b.slotId === slot.id && b.status !== "cancelled"
@@ -1411,15 +1460,17 @@
         summary.innerHTML = `<strong>${t("bookingSummaryTitle")}</strong><p class="section-desc" style="margin:6px 0 0;">${t("bookingSummaryHint")}</p>`;
         return;
       }
-      const pricing = teacherPricing(teacher);
-      const lines = state.selectedSlotIds.map((sid) => {
+      const type = normalizeBookingType(teacher, state.selectedBookingType);
+      state.selectedBookingType = type;
+      const lines = sortSlotIds(teacher, state.selectedSlotIds).map((sid) => {
         const date = nextSlotDate(teacher, sid);
         return `<div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:6px;"><span>${escapeHtml(l(teacher.name))}</span><strong style="text-align:end;">${escapeHtml(date ? formatSlotDate(date) : getSlotLabel(teacher, sid))}</strong></div>`;
       }).join("");
       summary.innerHTML = `<strong>${t("bookingSummaryTitle")}</strong>
         <div style="margin-top:10px;">${lines}
-        <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:6px;"><span>${t("bookingDurationLabel")}</span><strong>${state.selectedSlotIds.length} × 60 ${t("minutesLabel")}</strong></div>
-        <div style="display:flex; justify-content:space-between; gap:12px;"><span>${t("bookingTotalLabel")}</span><strong>${(pricing.individual * state.selectedSlotIds.length).toLocaleString()} ${t("currency")}</strong></div></div>`;
+        <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:6px;"><span>${t("bookingTypeLabel")}</span><strong>${bookingTypeLabel(type)}</strong></div>
+        <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:6px;"><span>${t("bookingDurationLabel")}</span><strong>${state.selectedSlotIds.length} × ${bookingTypeMinutes(teacher, type)} ${t("minutesLabel")}</strong></div>
+        <div style="display:flex; justify-content:space-between; gap:12px;"><span>${t("bookingTotalLabel")}</span><strong>${(bookingTypeUnitPrice(teacher, type) * state.selectedSlotIds.length).toLocaleString()} ${t("currency")}</strong></div></div>`;
     };
     updateBookBtnLabel();
     if (restoredPending) showToast(t("bookingRestoredMsg"));
@@ -1431,8 +1482,16 @@
           state.selectedSlotIds = state.selectedSlotIds.filter((x) => x !== sid);
           btn.classList.remove("selected");
           btn.setAttribute("aria-pressed", "false");
+        } else if (state.selectedBookingType === "trial") {
+          // A trial is one short lesson: choosing another slot replaces it.
+          state.selectedSlotIds = [sid];
+          app.querySelectorAll(".slot-btn").forEach((other) => {
+            const on = other.dataset.slotId === sid;
+            other.classList.toggle("selected", on);
+            other.setAttribute("aria-pressed", on ? "true" : "false");
+          });
         } else {
-          state.selectedSlotIds.push(sid);
+          state.selectedSlotIds = sortSlotIds(teacher, [...state.selectedSlotIds, sid]);
           btn.classList.add("selected");
           btn.setAttribute("aria-pressed", "true");
         }
@@ -1441,17 +1500,45 @@
       });
     });
 
+    const bookingTypeSelect = document.getElementById("booking-type-select");
+    if (bookingTypeSelect) {
+      bookingTypeSelect.addEventListener("change", () => {
+        state.selectedBookingType = normalizeBookingType(teacher, bookingTypeSelect.value);
+        if (state.selectedBookingType === "trial" && state.selectedSlotIds.length > 1) {
+          state.selectedSlotIds = sortSlotIds(teacher, state.selectedSlotIds).slice(0, 1);
+          app.querySelectorAll(".slot-btn").forEach((btn) => {
+            const on = state.selectedSlotIds.includes(btn.dataset.slotId);
+            btn.classList.toggle("selected", on);
+            btn.setAttribute("aria-pressed", on ? "true" : "false");
+          });
+          state.selectedSlotId = state.selectedSlotIds[0] || null;
+        }
+        const hint = document.getElementById("booking-type-hint");
+        if (hint) hint.textContent = state.selectedBookingType === "trial" ? t("trialOnceNote") : t("multiSlotHint");
+        updateBookBtnLabel();
+      });
+    }
+
     const autoPickBtn = document.getElementById("auto-pick-slot-btn");
     if (autoPickBtn) {
       autoPickBtn.addEventListener("click", () => {
         const firstFree = app.querySelector(".slot-btn:not([disabled]):not(.selected)") || app.querySelector(".slot-btn:not([disabled])");
         if (firstFree) {
           const sid = firstFree.dataset.slotId;
-          if (!state.selectedSlotIds.includes(sid)) {
-            state.selectedSlotIds.push(sid);
+          if (state.selectedBookingType === "trial") {
+            state.selectedSlotIds = [sid];
+            app.querySelectorAll(".slot-btn").forEach((other) => {
+              const on = other.dataset.slotId === sid;
+              other.classList.toggle("selected", on);
+              other.setAttribute("aria-pressed", on ? "true" : "false");
+            });
+          } else {
+            if (!state.selectedSlotIds.includes(sid)) {
+              state.selectedSlotIds = sortSlotIds(teacher, [...state.selectedSlotIds, sid]);
+            }
+            firstFree.classList.add("selected");
+            firstFree.setAttribute("aria-pressed", "true");
           }
-          firstFree.classList.add("selected");
-          firstFree.setAttribute("aria-pressed", "true");
           state.selectedSlotId = state.selectedSlotIds[0];
           updateBookBtnLabel();
           showToast(firstFree.textContent);
@@ -1466,7 +1553,7 @@
       }
       if (!state.currentUser) {
         // Keep teacher + exact slots so login returns to the same selection.
-        savePendingBooking({ teacherId: teacher.id, slotIds: [...state.selectedSlotIds], savedAt: Date.now() });
+        savePendingBooking({ teacherId: teacher.id, slotIds: sortSlotIds(teacher, state.selectedSlotIds), bookingType: state.selectedBookingType, savedAt: Date.now() });
         state.pendingBookingRedirect = `#/teacher?id=${teacher.id}`;
         saveState();
         showToast(t("loginRequiredBooking"));
@@ -1474,7 +1561,7 @@
         return;
       }
       savePendingBooking(null);
-      openBookingModal(teacher, state.selectedSlotIds);
+      openBookingModal(teacher, sortSlotIds(teacher, state.selectedSlotIds), state.selectedBookingType);
     });
   }
 
@@ -1493,14 +1580,15 @@
     return "fallback_" + (h >>> 0).toString(16) + "_" + str.length;
   }
 
-  function openBookingModal(teacher, slotIdsInput) {
-    const slotIds = Array.isArray(slotIdsInput) ? slotIdsInput : [slotIdsInput];
+  function openBookingModal(teacher, slotIdsInput, bookingTypeInput) {
+    let bookingType = normalizeBookingType(teacher, bookingTypeInput || state.selectedBookingType);
+    const slotIds = sortSlotIds(teacher, Array.isArray(slotIdsInput) ? slotIdsInput : [slotIdsInput]);
     const modal = document.getElementById("booking-modal");
     const content = document.getElementById("booking-modal-content");
     const count = slotIds.length;
     const bookingFee = 0; // No per-booking platform fee: student subscription + 10% teacher commission
     const pricing = teacherPricing(teacher);
-    const totalTeacherFee = pricing.individual * count;
+    const totalTeacherFee = bookingTypeUnitPrice(teacher, bookingType) * count;
     const cur = t("currency");
     const slotText = slotIds.map((id) => getSlotLabel(teacher, id)).join(" ، ");
     const needsReceipt = false;
@@ -1530,21 +1618,14 @@
         <div class="form-group"><label class="form-label" for="b-guardian-wa">${t("guardianWhatsappLabel")}</label><input class="form-control" id="b-guardian-wa" dir="ltr" type="tel" autocomplete="tel" /></div>
         <label style="display:flex;gap:8px"><input type="checkbox" id="b-guardian-consent" /> ${t("guardianConsentLabel")}</label>
       </div></div>
-      <p class="section-desc">${t("trialOnceNote")}</p>
       <div class="form-group">
-        <label class="form-label" for="b-class-mode">${t("classModeLabel")}</label>
-        <select class="form-control" id="b-class-mode">
-          <option value="individual">${t("individualClass")} (${pricing.individual} ${cur})</option>
-          ${pricing.groupEnabled ? `<option value="group">${t("groupClass")} (${pricing.group} ${cur} ${t("perStudent")}, ≤${pricing.groupMax})</option>` : ""}
+        <label class="form-label" for="b-booking-type">${t("bookingTypeLabel")}</label>
+        <select class="form-control" id="b-booking-type">
+          <option value="individual" ${bookingType === "individual" ? "selected" : ""}>${t("individualClass")} (${pricing.individual} ${cur} / 60 ${t("minutesLabel")})</option>
+          ${pricing.groupEnabled ? `<option value="group" ${bookingType === "group" ? "selected" : ""}>${t("groupClass")} (${pricing.group} ${cur} ${t("perStudent")}, ≤${pricing.groupMax} / 60 ${t("minutesLabel")})</option>` : ""}
+          ${teacher.trialAvailable && count === 1 ? `<option value="trial" ${bookingType === "trial" ? "selected" : ""}>${t("trialSession")} — ${escapeHtml(l(teacher.trialLabel))} (0 ${cur})</option>` : ""}
         </select>
-        <p class="section-desc" style="font-size:0.84rem;">🔒 ${t("contactHiddenNote")}</p>
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="b-session-type">${t("sessionTypeLabel")}</label>
-        <select class="form-control" id="b-session-type">
-          <option value="full">${t("fullSession")} (${totalTeacherFee} ${cur})</option>
-          ${teacher.trialAvailable && count === 1 ? `<option value="trial">${t("trialSession")} (0 ${cur})</option>` : ""}
-        </select>
+        <p class="section-desc" style="font-size:0.84rem;">${t("trialOnceNote")} • 🔒 ${t("contactHiddenNote")}</p>
       </div>
 
       <div class="form-group">
@@ -1599,12 +1680,11 @@
     }
 
     const updateFee = () => {
-      const trial = document.getElementById("b-session-type").value === "trial";
-      const group = document.getElementById("b-class-mode").value === "group";
-      document.getElementById("b-teacher-fee").textContent = trial ? `0 ${cur}` : `${(group ? pricing.group : pricing.individual) * count} ${cur}`;
+      bookingType = normalizeBookingType(teacher, document.getElementById("b-booking-type").value);
+      document.getElementById("b-teacher-fee").textContent = `${bookingTypeUnitPrice(teacher, bookingType) * count} ${cur}`;
     };
-    document.getElementById("b-session-type").addEventListener("change", updateFee);
-    document.getElementById("b-class-mode").addEventListener("change", updateFee);
+    document.getElementById("b-booking-type").addEventListener("change", updateFee);
+    updateFee();
 
     document.getElementById("b-is-minor").addEventListener("change", (e) => {
       document.getElementById("b-guardian-fields").style.display = e.target.checked ? "grid" : "none";
@@ -1614,7 +1694,8 @@
     });
 
     document.getElementById("confirm-pay-btn").addEventListener("click", async () => {
-      const sessionType = document.getElementById("b-session-type").value;
+      bookingType = normalizeBookingType(teacher, document.getElementById("b-booking-type").value);
+      const sessionType = bookingType === "trial" ? "trial" : "full";
       const studentIndex = Number(document.getElementById("b-student").value);
       const paymentMethod = document.getElementById("b-payment-method").value;
       const studentLabel = l(state.children[studentIndex] || state.children[0]);
@@ -1643,7 +1724,7 @@
             guardianConsent: document.getElementById("b-guardian-consent").checked,
             priceDzd: pricing.individual,
             groupPriceDzd: pricing.group,
-            classMode: document.getElementById("b-class-mode").value,
+            classMode: bookingType === "group" ? "group" : "individual",
             groupMax: pricing.groupMax
           })
         });

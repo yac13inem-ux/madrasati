@@ -973,6 +973,25 @@ html[dir="ltr"] .ruled-callout {
   color: var(--primary);
 }
 
+.contact-details {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+  color: var(--text-secondary);
+  font-size: 0.94rem;
+  font-style: normal;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.contact-details a {
+  color: var(--text-secondary);
+}
+
+.contact-details a:hover {
+  color: var(--primary);
+}
+
 .footer-bottom {
   padding-top: 20px;
   border-top: 1px solid var(--border);

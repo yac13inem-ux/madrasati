@@ -2,7 +2,8 @@
  * Vercel Serverless Function: Secure Admin & User Login (uses shared api/_auth.js)
  */
 import crypto from "crypto";
-import { signToken, verifyAdminCredentials, verifyPasswordScrypt } from "../_auth.js";
+import { sessionUser, signToken, verifyAdminCredentials, verifyPasswordScrypt } from "../_auth.js";
+import { cleanPhotoUrl } from "../_photo.js";
 import { getSql, ensureBookingsTable } from "../_db.js";
 
 export default async function handler(req, res) {
@@ -21,7 +22,7 @@ export default async function handler(req, res) {
   const sql = getSql();
   if (sql) {
     await ensureBookingsTable(sql);
-    const rows = await sql`SELECT id, name, email, password_hash, role, whatsapp, teacher_profile_id FROM users WHERE email = ${cleanEmail} LIMIT 1`;
+    const rows = await sql`SELECT id, name, email, password_hash, role, whatsapp, photo_url, teacher_profile_id FROM users WHERE email = ${cleanEmail} LIMIT 1`;
     if (rows.length > 0 && verifyPasswordScrypt(password, rows[0].password_hash)) {
       const r = rows[0];
       matchedUser = {
@@ -31,7 +32,7 @@ export default async function handler(req, res) {
         role: r.role === "teacher" ? "teacher" : "student",
         teacherId: r.role === "teacher" ? (r.teacher_profile_id || r.id) : "",
         whatsapp: r.whatsapp || "",
-        photoUrl: "",
+        photoUrl: cleanPhotoUrl(r.photo_url, { allowGoogleHttps: true }) || "",
         plan: "free",
         monthlyBookingsUsed: 0,
         monthlyBookingLimit: 2,
@@ -61,7 +62,7 @@ export default async function handler(req, res) {
   }
 
   const csrfToken = crypto.randomBytes(16).toString("hex");
-  const token = signToken({ user: matchedUser, csrfToken, exp: Date.now() + 86400 * 7 * 1000 });
+  const token = signToken({ user: sessionUser(matchedUser), csrfToken, exp: Date.now() + 86400 * 7 * 1000 });
   if (!token) return res.status(503).json({ error: "auth_not_configured" });
   res.setHeader(
     "Set-Cookie",

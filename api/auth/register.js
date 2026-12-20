@@ -2,7 +2,8 @@
  * Vercel Serverless Function: Secure Gmail Registration with scrypt + Signed OTP Check
  */
 import crypto from "crypto";
-import { hashPasswordScrypt, signToken, verifySignedToken } from "../_auth.js";
+import { hashPasswordScrypt, sessionUser, signToken, verifySignedToken } from "../_auth.js";
+import { cleanPhotoUrl } from "../_photo.js";
 import { getSql, ensureBookingsTable } from "../_db.js";
 
 export default async function handler(req, res) {
@@ -10,7 +11,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const { name = "", email = "", password = "", otp = "", role = "student", whatsapp = "", isMinor = false, guardianName = "", guardianWhatsapp = "", guardianConsent = false, subjectId = "math", levels = [], wilayaCode = 16, priceDzd = 1200, diploma = "" } = req.body || {};
+  const { name = "", email = "", password = "", otp = "", role = "student", whatsapp = "", isMinor = false, guardianName = "", guardianWhatsapp = "", guardianConsent = false, photoUrl = "", subjectId = "math", levels = [], wilayaCode = 16, priceDzd = 1200, diploma = "" } = req.body || {};
   const cleanName = String(name).trim().slice(0, 80);
   const cleanEmail = String(email).trim().toLowerCase();
   const cleanRole = role === "teacher" ? "teacher" : "student";
@@ -20,6 +21,10 @@ export default async function handler(req, res) {
   if (cleanRole === "teacher" && !teacherLevels.length) teacherLevels.push("high", "bac");
   const teacherWilaya = Math.max(1, Math.min(58, Number(wilayaCode) || 16));
   const teacherPrice = Math.max(200, Math.min(10000, Number(priceDzd) || 1200));
+  const cleanPhoto = cleanPhotoUrl(photoUrl);
+  if (cleanPhoto === null) {
+    return res.status(400).json({ error: "invalid_photo" });
+  }
 
   if (cleanRole === "student" && isMinor && (!guardianConsent || !String(guardianName).trim() || String(guardianWhatsapp).replace(/\D/g, "").length < 9)) {
     return res.status(400).json({ error: "guardian_consent_required" });
@@ -46,8 +51,8 @@ export default async function handler(req, res) {
     }
     const pwHash = hashPasswordScrypt(password);
     await sql`
-      INSERT INTO users (id, name, email, password_hash, role, whatsapp, guardian_name, guardian_whatsapp, guardian_consent_at, teacher_profile_id, teacher_subjects, teacher_levels, teacher_wilaya_code, teacher_diploma, price_individual, price_group)
-      VALUES (${uid}, ${cleanName}, ${cleanEmail}, ${pwHash}, ${cleanRole}, ${String(whatsapp).slice(0, 24)}, ${isMinor ? String(guardianName).slice(0,80) : ""}, ${isMinor ? String(guardianWhatsapp).slice(0,24) : ""}, ${isMinor && guardianConsent ? new Date().toISOString() : null}, ${cleanRole === "teacher" ? uid : ""}, ${teacherSubjects.join(",")}, ${teacherLevels.join(",")}, ${teacherWilaya}, ${String(diploma).trim().slice(0,160)}, ${teacherPrice}, ${Math.round(teacherPrice * 0.6)})
+      INSERT INTO users (id, name, email, password_hash, role, whatsapp, photo_url, guardian_name, guardian_whatsapp, guardian_consent_at, teacher_profile_id, teacher_subjects, teacher_levels, teacher_wilaya_code, teacher_diploma, price_individual, price_group)
+      VALUES (${uid}, ${cleanName}, ${cleanEmail}, ${pwHash}, ${cleanRole}, ${String(whatsapp).slice(0, 24)}, ${cleanPhoto}, ${isMinor ? String(guardianName).slice(0,80) : ""}, ${isMinor ? String(guardianWhatsapp).slice(0,24) : ""}, ${isMinor && guardianConsent ? new Date().toISOString() : null}, ${cleanRole === "teacher" ? uid : ""}, ${teacherSubjects.join(",")}, ${teacherLevels.join(",")}, ${teacherWilaya}, ${String(diploma).trim().slice(0,160)}, ${teacherPrice}, ${Math.round(teacherPrice * 0.6)})
     `;
   }
 
@@ -59,14 +64,14 @@ export default async function handler(req, res) {
     role: cleanRole,
     teacherId: cleanRole === "teacher" ? uid : "",
     whatsapp: String(whatsapp).slice(0, 24),
-    photoUrl: "",
+    photoUrl: cleanPhoto,
     plan: "free",
     monthlyBookingsUsed: 0,
     monthlyBookingLimit: 2,
     children: [{ ar: cleanName, fr: cleanName, en: cleanName }]
   };
 
-  const sessionToken = signToken({ user, csrfToken, exp: Date.now() + 86400 * 7 * 1000 });
+  const sessionToken = signToken({ user: sessionUser(user), csrfToken, exp: Date.now() + 86400 * 7 * 1000 });
   if (!sessionToken) return res.status(503).json({ error: "auth_not_configured" });
   res.setHeader("Set-Cookie", [
     `madrasati_session=${sessionToken}; HttpOnly; SameSite=Strict; Secure; Path=/; Max-Age=${86400 * 7}`,

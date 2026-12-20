@@ -33,6 +33,7 @@ export async function ensureBookingsTable(sql) {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'student',
       whatsapp TEXT DEFAULT '',
+      photo_url TEXT DEFAULT '',
       created_at TIMESTAMP DEFAULT NOW()
     )
   `;
@@ -65,7 +66,8 @@ export async function ensureBookingsTable(sql) {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_subjects TEXT DEFAULT ''`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_levels TEXT DEFAULT ''`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_wilaya_code INTEGER DEFAULT 16`,
-    `ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_diploma TEXT DEFAULT ''`
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_diploma TEXT DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_url TEXT DEFAULT ''`
   ]) await sql.query(stmt);
   // Individual lessons are exclusive; group classes share a slot up to the
   // teacher's cap (enforced atomically at insert time in api/bookings.js).

@@ -34,6 +34,14 @@ export function verifySignedToken(token, secret = getSessionSecret()) {
   }
 }
 
+// Profile photos can be tens of KB as data URLs. They belong in the
+// database, never in the signed session cookie: a cookie that large is
+// rejected by browsers and would break sign-in. Bootstrap re-reads the
+// current photo from the users table on every load.
+export function sessionUser(user) {
+  return { ...user, photoUrl: "" };
+}
+
 export function readSessionFromReq(req) {
   const cookieHeader = req.headers.cookie || "";
   const match = cookieHeader.match(/(?:^|;\s*)madrasati_session=([^;]+)/);

@@ -166,7 +166,17 @@
 
   function safeImgSrc(url) {
     if (!url || typeof url !== "string") return "";
-    return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url) ? url : "";
+    if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) return url;
+    // Google account pictures are the only remote profile photos we render.
+    try {
+      const parsed = new URL(url);
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol === "https:" && !parsed.username && !parsed.password &&
+          (host === "googleusercontent.com" || host.endsWith(".googleusercontent.com"))) {
+        return escapeHtml(parsed.href);
+      }
+    } catch (e) {}
+    return "";
   }
 
   function safeMeetHref(url) {
@@ -286,9 +296,23 @@
     const avg = count ? written.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / count : null;
     return { count, avg };
   }
+  const ICON_PATHS = {
+    check: '<path d="M4 12.5 9.5 18 20 6.5"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    lock: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+    receipt: '<path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"/><path d="M9 8h6M9 12h6"/>',
+    bolt: '<path d="M13 2 5 13h5l-1 9 8-11h-5z"/>',
+    star: '<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8z"/>'
+  };
+  function icon(name, cls = "ui-icon") {
+    return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ""}</svg>`;
+  }
+  function starsHtml(n) {
+    return `<span class="stars" role="img" aria-label="${n}/5">${icon("star", "ui-icon star-icon").repeat(Math.max(0, Math.min(5, Number(n) || 0)))}</span>`;
+  }
   function teacherRatingText(teacher) {
     const { count, avg } = teacherReviewStats(teacher);
-    return count ? `★ ${avg.toFixed(1)} (${count})` : `★ ${t("noReviewsYet")}`;
+    return count ? `${icon("star", "ui-icon star-icon")} ${avg.toFixed(1)} (${count})` : `${icon("star", "ui-icon star-icon")} ${t("noReviewsYet")}`;
   }
 
   function teacherWilayaCode(teacher) {
@@ -401,7 +425,7 @@
     return [...slotIds].sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999));
   }
   function messagesHtml(b) {
-    if (!["paid", "completed"].includes(b.status)) return `<p class="section-desc" style="font-size:0.84rem;">🔒 ${t("messagingLockedNote")}</p>`;
+    if (!["paid", "completed"].includes(b.status)) return `<p class="section-desc" style="font-size:0.84rem;">${icon("lock")} ${t("messagingLockedNote")}</p>`;
     const msgs = (state.messages || []).filter((m) => m.booking_id === b.id);
     return `<div style="margin-top:10px; border-top:1px solid var(--border); padding-top:10px;">
       <strong>${t("messagesTitle")}</strong>
@@ -412,25 +436,122 @@
 
   const ID_CARD_SVG = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6.5 16a3 3 0 0 1 5 0"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/></svg>`;
 
+  // Decode an image file in the browser, honouring EXIF orientation so
+  // phone photos are not uploaded sideways. Falls back gracefully on
+  // browsers without createImageBitmap options support.
+  async function decodeImageFile(file) {
+    if (window.createImageBitmap) {
+      try {
+        return await window.createImageBitmap(file, { imageOrientation: "from-image" });
+      } catch (e) {
+        try {
+          return await window.createImageBitmap(file);
+        } catch (e2) { /* fall through to <img> decoding */ }
+      }
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = url;
+      });
+      return img;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  function drawCoverToCanvas(source, outW, outH) {
+    const srcW = source.width || source.naturalWidth;
+    const srcH = source.height || source.naturalHeight;
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext("2d");
+    // JPEG has no transparency: paint white first so PNG/WebP logos or
+    // cut-outs do not turn black.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    const scale = Math.max(outW / srcW, outH / srcH);
+    const w = srcW * scale;
+    const h = srcH * scale;
+    ctx.drawImage(source, (outW - w) / 2, (outH - h) / 2, w, h);
+    return canvas;
+  }
+
   function compressImageFile(file, cb, maxW = 160, maxH = 160) {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = maxW;
-        canvas.height = maxH;
-        const ctx = canvas.getContext("2d");
-        const scale = Math.max(maxW / img.width, maxH / img.height);
-        const w = img.width * scale;
-        const h = img.height * scale;
-        ctx.drawImage(img, (maxW - w) / 2, (maxH - h) / 2, w, h);
+    decodeImageFile(file)
+      .then((source) => {
+        const canvas = drawCoverToCanvas(source, maxW, maxH);
+        if (source.close) source.close();
         cb(canvas.toDataURL("image/jpeg", 0.78));
-      };
-      img.src = ev.target.result;
-    };
-    reader.readAsDataURL(file);
+      })
+      .catch(() => { /* unreadable image: keep previous behaviour, no callback */ });
+  }
+
+  // Profile photos are displayed at 68px at most, so 256x256 is already
+  // retina-sharp. Compressing in the browser before upload turns a multi-MB
+  // phone photo into a few dozen KB, which makes saving fast even on a
+  // weak connection. Never upscales a small picture.
+  const PROFILE_PHOTO_SIZE = 256;
+  const PROFILE_PHOTO_MAX_INPUT_BYTES = 20 * 1024 * 1024;
+  const PROFILE_PHOTO_MAX_OUTPUT_CHARS = 90 * 1024; // data-URL length budget
+
+  function formatFileSize(bytes) {
+    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    return Math.max(1, Math.round(bytes / 1024)) + " KB";
+  }
+
+  function compressProfilePhoto(file, cb, onError) {
+    const fail = (reason) => { if (onError) onError(reason); };
+    if (!file) return;
+    const looksLikeImage = /^image\//.test(file.type || "") ||
+      /\.(jpe?g|png|webp|heic|heif|gif|bmp|avif)$/i.test(file.name || "");
+    if (!looksLikeImage) return fail("invalid");
+    if (file.size > PROFILE_PHOTO_MAX_INPUT_BYTES) return fail("tooLarge");
+
+    decodeImageFile(file)
+      .then((source) => {
+        const srcW = source.width || source.naturalWidth;
+        const srcH = source.height || source.naturalHeight;
+        if (!srcW || !srcH) throw new Error("empty image");
+        let size = Math.min(PROFILE_PHOTO_SIZE, srcW, srcH);
+        let dataUrl = "";
+        // Lower quality first, then dimensions, until the result fits the
+        // budget; a 256px avatar normally fits on the first pass.
+        while (size >= 96) {
+          const canvas = drawCoverToCanvas(source, size, size);
+          for (const quality of [0.82, 0.72, 0.62, 0.52]) {
+            dataUrl = canvas.toDataURL("image/jpeg", quality);
+            if (dataUrl.length <= PROFILE_PHOTO_MAX_OUTPUT_CHARS) break;
+          }
+          if (dataUrl.length <= PROFILE_PHOTO_MAX_OUTPUT_CHARS) break;
+          size = Math.round(size * 0.75);
+        }
+        if (source.close) source.close();
+        cb(dataUrl, {
+          originalBytes: file.size,
+          compressedBytes: Math.round((dataUrl.length * 3) / 4),
+          width: size,
+          height: size
+        });
+      })
+      .catch(() => fail("invalid"));
+  }
+
+  function profilePhotoErrorToast(reason) {
+    showToast(t(reason === "tooLarge" ? "photoTooLargeMsg" : "photoInvalidMsg"));
+  }
+
+  function profilePhotoCompressedNote(meta) {
+    return meta && meta.originalBytes > meta.compressedBytes
+      ? ` (${formatFileSize(meta.originalBytes)} → ${formatFileSize(meta.compressedBytes)})`
+      : "";
   }
 
   // On-device automated National ID check (privacy-first: stores only SHA-256 fingerprint, never raw ID image)
@@ -786,7 +907,6 @@
       return getWeightedScore(b) - getWeightedScore(a);
     });
 
-    const showcaseIds = ["math", "physics", "svt", "arabic", "tech", "cs"];
 
     const app = document.getElementById("app");
     app.innerHTML = `
@@ -794,10 +914,6 @@
       <section class="hero">
         <div class="container hero-grid">
           <div>
-            <div class="hero-eyebrow">
-              <span>✎</span>
-              <span>${t("heroEyebrow")}</span>
-            </div>
             <h1 class="hero-title">${t("heroTitle")}</h1>
             <p class="hero-subtitle">${t("heroSubtitle")}</p>
 
@@ -813,10 +929,7 @@
               <button type="submit" class="btn btn-primary">${t("searchBtn")}</button>
             </form>
 
-            <div class="hero-ctas">
-              <a href="#/search" class="btn btn-secondary">${t("ctaFindTeacher")}</a>
-              <a href="#/teach" class="btn btn-ghost">${t("ctaJoinTeacher")}</a>
-            </div>
+            <p class="hero-teacher-link"><a href="#/teach">${t("ctaJoinTeacher")}</a></p>
           </div>
 
           <div class="hero-visual-card">
@@ -826,41 +939,26 @@
             </figure>
             <div class="commute-compare">
               <div class="compare-item">
-                <span class="subject-symbol" style="background:var(--danger-bg); color:var(--danger-text);">✕</span>
+                <span class="subject-symbol compare-icon compare-icon-old">${icon("x")}</span>
                 <div>
                   <strong>${t("commuteOldTitle")}</strong>
-                  <p class="section-desc" style="font-size:0.9rem; margin-top:4px;">${t("commuteOldDesc")}</p>
+                  <p class="section-desc compare-desc">${t("commuteOldDesc")}</p>
                 </div>
               </div>
               <div class="compare-item highlight">
-                <span class="subject-symbol">✓</span>
+                <span class="subject-symbol compare-icon compare-icon-new">${icon("check")}</span>
                 <div>
                   <strong>${t("commuteNewTitle")}</strong>
-                  <p class="section-desc" style="font-size:0.9rem; margin-top:4px;">${t("commuteNewDesc")}</p>
+                  <p class="section-desc compare-desc">${t("commuteNewDesc")}</p>
                 </div>
               </div>
-            </div>
-
-            <div style="margin-top:16px; font-size:0.88rem; font-weight:600; color:var(--text-secondary);">${t("showcaseTitle")}</div>
-            <div class="hero-subject-showcase">
-              ${showcaseIds
-                .map((sid) => {
-                  const sub = getSubject(sid);
-                  return `
-                    <div class="showcase-tile" data-subject="${sub.id}" role="button" tabindex="0">
-                      <div class="subject-anim-box" style="width:42px; height:42px;">${getSubjectAnimSvg(sub.id)}</div>
-                      <span>${sub[state.lang]}</span>
-                    </div>
-                  `;
-                })
-                .join("")}
             </div>
           </div>
         </div>
       </section>
 
       <!-- Levels -->
-      <section class="section">
+      <section class="section section-paper">
         <div class="container">
           <div class="section-header">
             <div>
@@ -868,13 +966,13 @@
               <p class="section-desc">${t("levelsDesc")}</p>
             </div>
           </div>
-          <div class="grid-4">
+          <div class="levels-editorial">
             ${window.MADRASATI_DATA.levels
               .map(
                 (lvl) => `
               <div class="level-card" data-level="${lvl.id}" tabindex="0" role="button">
-                <h3 style="margin:0 0 6px;">${lvl[state.lang]}</h3>
-                <p class="section-desc" style="font-size:0.9rem;">${lvl.grades[state.lang]}</p>
+                <h3 class="level-name">${lvl[state.lang]}</h3>
+                <p class="section-desc level-grades">${lvl.grades[state.lang]}</p>
               </div>
             `
               )
@@ -884,7 +982,7 @@
       </section>
 
       <!-- Subjects -->
-      <section class="section">
+      <section class="section section-subjects">
         <div class="container">
           <div class="section-header">
             <div>
@@ -908,31 +1006,31 @@
       </section>
 
       <!-- Top Rated Teachers -->
-      <section class="section">
+      <section class="section section-teachers">
         <div class="container">
           <div class="section-header">
             <div>
               <h2 class="section-title">${t("topRatedTitle")}</h2>
               <p class="section-desc">${t("topRatedDesc")}</p>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <div class="sort-actions">
               <button class="btn btn-sm ${state.topSort === "rating" ? "btn-primary" : "btn-secondary"}" data-sort="rating">${t("sortTopRated")}</button>
               <button class="btn btn-sm ${state.topSort === "reviews" ? "btn-primary" : "btn-secondary"}" data-sort="reviews">${t("sortReviews")}</button>
               <button class="btn btn-sm ${state.topSort === "newest" ? "btn-primary" : "btn-secondary"}" data-sort="newest">${t("sortNewest")}</button>
             </div>
           </div>
-          <div class="grid-3">
+          <div class="teachers-editorial">
             ${sortedTeachers.slice(0, 3).map(renderTeacherCard).join("")}
           </div>
         </div>
       </section>
 
-      <section class="section"><div class="container"><div class="grid-2">
+      <section class="section section-dark"><div class="container"><div class="grid-2">
         <div class="surface-card"><h2 class="section-title">${t("examsTitle")}</h2><p class="section-desc">${t("examsDesc")}</p><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="#/exams?exam=bac">${t("examBac")}</a><a class="btn btn-soft btn-sm" href="#/exams?exam=bem">${t("examBem")}</a></div></div>
         <div class="surface-card"><h2 class="section-title">${t("guardianTitle")}</h2><p class="section-desc">${t("guardianDesc")}</p></div>
       </div></div></section>
       <!-- Reviews -->
-      <section class="section">
+      <section class="section section-paper">
         <div class="container">
           <div class="section-header">
             <div>
@@ -940,19 +1038,19 @@
               <p class="section-desc">${t("reviewsDesc")}</p>
             </div>
           </div>
-          <div class="grid-3">
+          <div class="reviews-editorial">
             ${state.reviews
               .map(
                 (rev) => `
-              <div class="surface-card">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <div class="review-card">
+                <div class="review-head">
                   <strong>${escapeHtml(l(rev.authorName))}</strong>
                   <span class="badge ${rev.authorType === "parent" ? "badge-gold" : "badge-verified"}">
                     ${rev.authorType === "parent" ? t("roleParent") : t("roleStudent")}
                   </span>
                 </div>
-                <div style="color:#B9770E; margin-bottom:8px;">${"★".repeat(rev.rating)}</div>
-                <p style="margin:0; color:var(--text-secondary); font-size:0.95rem;">"${escapeHtml(l(rev.comment))}"</p>
+                <div class="review-stars">${starsHtml(rev.rating)}</div>
+                <p class="review-comment">"${escapeHtml(l(rev.comment))}"</p>
               </div>
             `
               )
@@ -965,8 +1063,8 @@
       <section class="section">
         <div class="container">
           <div class="ruled-callout">
-            <h2 class="section-title" style="margin-bottom:20px;">${t("howItWorksTitle")}</h2>
-            <div class="grid-3">
+            <h2 class="section-title how-title">${t("howItWorksTitle")}</h2>
+            <div class="steps-timeline">
               <div>
                 <h3>${t("step1Title")}</h3>
                 <p class="section-desc">${t("step1Desc")}</p>
@@ -1366,7 +1464,7 @@
             <div class="notebook-card">
               <div class="teacher-head">
                 <div class="subject-anim-box" style="width:68px; height:68px;" aria-hidden="true">
-                  ${teacher.photoUrl ? `<img src="${teacher.photoUrl}" alt="${l(teacher.name)}" class="user-avatar-img" />` : getSubjectAnimSvg(primarySubj)}
+                  ${safeImgSrc(teacher.photoUrl) ? `<img src="${safeImgSrc(teacher.photoUrl)}" alt="${escapeHtml(l(teacher.name))}" class="user-avatar-img" />` : getSubjectAnimSvg(primarySubj)}
                 </div>
                 <div>
                   <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
@@ -1410,7 +1508,7 @@
                         ${r.authorType === "parent" ? t("roleParent") : t("roleStudent")}
                       </span>
                     </div>
-                    <div style="color:#B9770E; margin:4px 0;">${"★".repeat(r.rating)}</div>
+                    <div class="review-stars review-stars-tight">${starsHtml(r.rating)}</div>
                     <p style="margin:0;">${escapeHtml(l(r.comment))}</p>
                     ${r.teacherReply ? `<p style="margin:8px 0 0; font-size:0.9rem; color:var(--primary-hover);"><strong>${escapeHtml(l(teacher.name))}:</strong> ${escapeHtml(l(r.teacherReply))}</p>` : ""}
                   </div>
@@ -1438,7 +1536,7 @@
               </div>
 
               <h3 style="margin:0 0 8px; font-size:1.05rem;">${t("availabilityTitle")}</h3>
-              <button type="button" class="btn btn-soft btn-sm" id="auto-pick-slot-btn" style="width:100%; margin-bottom:12px;">⚡ ${t("autoPickSlotBtn")}</button>
+              <button type="button" class="btn btn-soft btn-sm" id="auto-pick-slot-btn" style="width:100%; margin-bottom:12px;">${icon("bolt")} ${t("autoPickSlotBtn")}</button>
               <div class="slot-grid" id="slot-grid" style="margin-bottom:18px;">
                 ${sortedTeacherSlots(teacher)
                   .map((slot) => {
@@ -1640,7 +1738,7 @@
           ${pricing.groupEnabled ? `<option value="group" ${bookingType === "group" ? "selected" : ""}>${t("groupClass")} (${pricing.group} ${cur} ${t("perStudent")}, ≤${pricing.groupMax} / 60 ${t("minutesLabel")})</option>` : ""}
           ${teacher.trialAvailable && count === 1 ? `<option value="trial" ${bookingType === "trial" ? "selected" : ""}>${t("trialSession")} — ${escapeHtml(l(teacher.trialLabel))} (0 ${cur})</option>` : ""}
         </select>
-        <p class="section-desc" style="font-size:0.84rem;">${t("trialOnceNote")} • 🔒 ${t("contactHiddenNote")}</p>
+        <p class="section-desc" style="font-size:0.84rem;">${t("trialOnceNote")} • ${icon("lock")} ${t("contactHiddenNote")}</p>
       </div>
 
       <div class="form-group">
@@ -1653,7 +1751,7 @@
 
       ${needsReceipt ? `
         <div class="surface-card" style="padding:14px; margin-bottom:16px; border-color:var(--primary);">
-          <strong style="display:block; margin-bottom:10px;">🧾 ${t("receiptUploadTitle")}</strong>
+          <strong style="display:block; margin-bottom:10px;">${icon("receipt")} ${t("receiptUploadTitle")}</strong>
           <div class="form-group" style="margin-bottom:10px;">
             <label class="form-label" for="r-tx-number">${t("receiptTxLabel")}</label>
             <input type="text" class="form-control" id="r-tx-number" placeholder="${t("receiptTxPlaceholder")}" required />
@@ -1795,13 +1893,13 @@
             </div>
           </div>
 
-          ${canSeeTeacherPaymentDetails() ? `<div class="ruled-callout" style="margin-bottom:24px;">
-            <h2 style="margin-top:0;">${t("launchCommissionTitle")}</h2>
-            <p class="section-desc" style="margin:0;">${t("launchCommissionDesc")}</p>
+          ${canSeeTeacherPaymentDetails() ? `<div class="ruled-callout pricing-callout">
+            <h2 class="flush-title">${t("launchCommissionTitle")}</h2>
+            <p class="section-desc flush-copy">${t("launchCommissionDesc")}</p>
           </div>` : ""}
 
-          <h2 class="section-title" style="font-size:1.25rem;">${t("revenueModelTitle")}</h2>
-          <div class="grid-3 revenue-model-grid" style="margin-bottom:24px;">
+          <h2 class="section-title pricing-subtitle">${t("revenueModelTitle")}</h2>
+          <div class="grid-3 revenue-model-grid pricing-block">
             <div class="surface-card revenue-card">
               <div class="subject-anim-box" aria-hidden="true">${getSubjectAnimSvg("accounting")}</div>
               <h3>${t("bookingFeeCardTitle")}</h3>
@@ -1819,28 +1917,28 @@
             </div>` : ""}
           </div>
 
-          <div class="grid-2" style="margin-bottom:24px;">
+          <div class="grid-2 pricing-block">
             <div class="surface-card">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <h2 style="margin:0;">${t("freePlanTitle")}</h2>
+              <div class="plan-head">
+                <h2 class="flush-title">${t("freePlanTitle")}</h2>
                 ${state.currentUser && activePlan === "free" ? `<span class="badge badge-verified">${t("currentPlanBadge")}</span>` : ""}
               </div>
-              <p class="price-tag" style="font-size:1.5rem; margin:14px 0;">${t("freePlanPrice")}</p>
-              <ul style="padding-inline-start:20px; color:var(--text-secondary); line-height:1.9;">
+              <p class="price-tag plan-price">${t("freePlanPrice")}</p>
+              <ul class="plan-list">
                 <li>${t("freeBullet1")}</li>
                 <li>${t("freeBullet2")}</li>
                 ${canSeeTeacherPaymentDetails() ? `<li>${t("freeBullet3")}</li>` : ""}
               </ul>
             </div>
 
-            <div class="notebook-card" style="border-color:var(--primary);">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <h2 style="margin:0;">${t(canSeeTeacherPaymentDetails() ? "teacherPaidPlanTitle" : "paidPlanTitle")}</h2>
+            <div class="notebook-card plan-featured">
+              <div class="plan-head">
+                <h2 class="flush-title">${t(canSeeTeacherPaymentDetails() ? "teacherPaidPlanTitle" : "paidPlanTitle")}</h2>
                 ${activePlan === "paid" ? `<span class="badge badge-gold">${t("currentPlanBadge")}</span>` : ""}
               </div>
-              <p class="price-tag" style="font-size:1.25rem; margin:14px 0 4px;">${t("paidPlanPriceStudent")}</p>
-              ${canSeeTeacherPaymentDetails() ? `<p class="price-tag" style="font-size:1.25rem; margin:0 0 14px;">${t("paidPlanPriceTeacher")}</p>` : ""}
-              <ul style="padding-inline-start:20px; color:var(--text-secondary); line-height:1.9; margin-bottom:20px;">
+              <p class="price-tag plan-price-sm">${t("paidPlanPriceStudent")}</p>
+              ${canSeeTeacherPaymentDetails() ? `<p class="price-tag plan-price-teacher">${t("paidPlanPriceTeacher")}</p>` : ""}
+              <ul class="plan-list plan-list-spaced">
                 <li>${t("paidBullet1")}</li>
                 ${canSeeTeacherPaymentDetails() ? `<li>${t("paidBullet2")}</li>
                 <li>${t("paidBullet3")}</li>
@@ -1848,9 +1946,9 @@
                 <li>${t("studentSaveTeachersBullet")}</li>
               </ul>
               ${state.currentUser && activePlan === "free" ? `
-                <div class="surface-card" style="padding:12px; margin-bottom:14px;">
-                  <strong style="display:block; margin-bottom:8px; font-size:0.9rem;">🧾 ${t("receiptUploadTitle")}</strong>
-                  <input type="text" class="form-control" id="p-tx-number" placeholder="${t("receiptTxLabel")}" style="margin-bottom:8px;" />
+                <div class="surface-card receipt-box">
+                  <strong class="receipt-title">${icon("receipt")} ${t("receiptUploadTitle")}</strong>
+                  <input type="text" class="form-control receipt-input" id="p-tx-number" placeholder="${t("receiptTxLabel")}" />
                   ${fileInputHtml("p-receipt-input")}
                 </div>
               ` : ""}
@@ -1862,8 +1960,8 @@
 
           <div class="grid-2">
             <div class="surface-card">
-              <h3 style="margin-top:0;">🎯 ${t("examPacksTitle")}</h3>
-              <p class="section-desc" style="margin:0;">${t("examPacksDesc")}</p>
+              <h3 class="flush-title">${t("examPacksTitle")}</h3>
+              <p class="section-desc flush-copy">${t("examPacksDesc")}</p>
             </div>
           </div>
         </div>
@@ -1935,7 +2033,7 @@
             <h3 style="margin-top:0;">${t("myProfileCardTitle")}</h3>
             <div class="photo-upload-row" style="margin-bottom:12px;">
               <div class="photo-preview-box" id="s-photo-preview">
-                ${state.currentUser && state.currentUser.photoUrl ? `<img src="${state.currentUser.photoUrl}" alt="" class="user-avatar-img" />` : "👤"}
+                ${state.currentUser && safeImgSrc(state.currentUser.photoUrl) ? `<img src="${safeImgSrc(state.currentUser.photoUrl)}" alt="" class="user-avatar-img" />` : "👤"}
               </div>
               <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
                 ${t("choosePhotoBtn")}
@@ -2140,7 +2238,7 @@
             <h2 style="margin-top:0;">${t("teacherRequestsTitle")}</h2>
             <div class="surface-card" style="padding:14px; margin-bottom:16px; border-color:var(--green-light); background:var(--green-light);">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
-                <strong>🧾 ${t("monthlyInvoiceTitle")}</strong>
+                <strong>${icon("receipt")} ${t("monthlyInvoiceTitle")}</strong>
                 <span class="badge badge-verified">${t("firstMonthFreeBadge")}</span>
               </div>
               <p class="section-desc" style="margin:0 0 10px; font-size:0.86rem;">${t("launchCommissionDesc")}</p>
@@ -2276,7 +2374,7 @@
         </div>
 
         <div class="surface-card" style="margin-bottom:24px;">
-          <h2 style="margin-top:0;">🧾 ${t("adminReceiptQueueTitle")}</h2>
+          <h2 class="flush-title">${icon("receipt")} ${t("adminReceiptQueueTitle")}</h2>
           ${
             (state.receipts || []).length === 0
               ? `<p class="section-desc">${t("adminReceiptEmpty")}</p>`
@@ -2351,7 +2449,7 @@
         </div>
 
         <div class="surface-card">
-          <h2 style="margin-top:0;">🔒 ${t("footerPrivacy")}</h2>
+          <h2 class="flush-title">${icon("lock")} ${t("footerPrivacy")}</h2>
           <div style="display:grid; gap:10px;">
             ${stats.recentUsers
               .map(
@@ -2389,7 +2487,7 @@
           ${
             state.currentUser
               ? `<div class="surface-card" style="margin-top:24px; max-width:520px;">
-                  <h3 style="margin-top:0;">🔒 ${t("changePasswordTitle")}</h3>
+                  <h3 class="flush-title">${icon("lock")} ${t("changePasswordTitle")}</h3>
                   <form id="change-pw-form">
                     <div class="form-group">
                       <label class="form-label" for="p-old-pw">${t("currentPasswordLabel")}</label>
@@ -2419,16 +2517,20 @@
     const sPhotoInput = document.getElementById("s-photo-input");
     if (sPhotoInput) {
       sPhotoInput.addEventListener("change", (e) => {
-        compressImageFile(e.target.files[0], async (dataUrl) => {
+        const file = e.target.files[0];
+        e.target.value = "";
+        compressProfilePhoto(file, async (dataUrl, meta) => {
           const wa = document.getElementById("s-wa-input").value.trim();
-          await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: wa, photoUrl: dataUrl }) });
+          const res = await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: wa, photoUrl: dataUrl }) });
+          if (!res.ok) { showToast(t("photoSaveFailedMsg")); return; }
           await syncFromServer();
-          showToast(t("profileSavedMsg"));
-        });
+          showToast(t("profileSavedMsg") + profilePhotoCompressedNote(meta));
+        }, profilePhotoErrorToast);
       });
       document.getElementById("s-save-profile-btn").addEventListener("click", async () => {
         const wa = document.getElementById("s-wa-input").value.trim();
-        await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: wa }) });
+        const res = await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: wa }) });
+        if (!res.ok) { showToast(t("photoSaveFailedMsg")); return; }
         await syncFromServer();
         showToast(t("profileSavedMsg"));
       });
@@ -2479,14 +2581,14 @@
       const tPhotoInput = document.getElementById("t-photo-input");
       if (tPhotoInput) {
         tPhotoInput.addEventListener("change", (e) => {
-          compressImageFile(e.target.files[0], (dataUrl) => {
-            myTeacher.photoUrl = dataUrl;
-            if (state.currentUser) state.currentUser.photoUrl = dataUrl;
-            saveState();
-            renderNav();
-            renderDashboard();
-            showToast(t("profileSavedMsg"));
-          });
+          const file = e.target.files[0];
+          e.target.value = "";
+          compressProfilePhoto(file, async (dataUrl, meta) => {
+            const res = await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ photoUrl: dataUrl }) });
+            if (!res.ok) { showToast(t("photoSaveFailedMsg")); return; }
+            await syncFromServer();
+            showToast(t("profileSavedMsg") + profilePhotoCompressedNote(meta));
+          }, profilePhotoErrorToast);
         });
       }
       const tIdPhotoInput = document.getElementById("t-idphoto-input");
@@ -2555,7 +2657,8 @@
         myTeacher.groupPriceDzd = Number(document.getElementById("t-group-price")?.value || 0);
         myTeacher.groupMax = Number(document.getElementById("t-group-max")?.value || 8);
         myTeacher.whatsapp = newWa;
-        await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: newWa, subjects: myTeacher.subjects, priceIndividual: myTeacher.priceDzd, priceGroup: myTeacher.groupPriceDzd, groupEnabled: myTeacher.groupEnabled, groupMax: myTeacher.groupMax }) });
+        const res = await apiFetch("/api/bootstrap", { method: "POST", body: JSON.stringify({ whatsapp: newWa, subjects: myTeacher.subjects, priceIndividual: myTeacher.priceDzd, priceGroup: myTeacher.groupPriceDzd, groupEnabled: myTeacher.groupEnabled, groupMax: myTeacher.groupMax }) });
+        if (!res.ok) { showToast(t("photoSaveFailedMsg")); return; }
         await syncFromServer();
         myTeacher.idDoc = newIdDoc;
         if (state.currentUser) state.currentUser.whatsapp = newWa;
@@ -2871,15 +2974,15 @@
                   <img src="assets/logo.png" alt="${t("brandName")}" style="width:48px; height:48px; border-radius:12px; background:#FFFFFF; padding:4px;" />
                   <strong style="font-size:1.35rem;">${t("brandName")}</strong>
                 </div>
-                <div class="auth-showcase-badge" dir="ltr">🔒 @gmail.com</div>
+                <div class="auth-showcase-badge" dir="ltr">${icon("lock")} @gmail.com</div>
                 <h1 style="margin:16px 0 10px; font-size:1.65rem; line-height:1.35;">${t("authTitle")}</h1>
                 <p style="margin:0; opacity:0.9; font-size:0.95rem;">${t("gmailSecurityNote")}</p>
               </div>
 
               <ul class="auth-perks">
-                <li><span class="auth-perk-dot">✓</span><span>${t("commuteNewDesc")}</span></li>
-                <li><span class="auth-perk-dot">✓</span><span>${t("step2Desc")}</span></li>
-                <li><span class="auth-perk-dot">✓</span><span>${t("step3Desc")}</span></li>
+                <li><span class="auth-perk-dot">${icon("check")}</span><span>${t("commuteNewDesc")}</span></li>
+                <li><span class="auth-perk-dot">${icon("check")}</span><span>${t("step2Desc")}</span></li>
+                <li><span class="auth-perk-dot">${icon("check")}</span><span>${t("step3Desc")}</span></li>
               </ul>
             </div>
 
@@ -2896,7 +2999,7 @@
                 <li class="${state.gmailOtpSent ? "is-active" : ""}"><span>3</span>${t("authStepVerify")}</li>
               </ol>` : ""}
               ${existingAccount ? `<div class="auth-existing-panel" role="alert">
-                <div class="auth-existing-icon" aria-hidden="true">✓</div>
+                <div class="auth-existing-icon" aria-hidden="true">${icon("check")}</div>
                 <div class="auth-existing-copy">
                   <strong tabindex="-1" id="auth-existing-title">${t("authEmailExistsTitle")}</strong>
                   <p>${t("authEmailExistsDesc")} <b>${t(existingAccount.role === "teacher" ? "roleTeacher" : "roleStudentParent")}</b></p>
@@ -2930,7 +3033,7 @@
                           <button type="button" class="role-option ${selectedRole === "student" ? "selected" : ""}" data-pick-role="student" aria-pressed="${selectedRole === "student"}"><span class="role-option-icon" aria-hidden="true">🎓</span><span class="role-option-copy"><span class="role-option-label">${t("roleStudentParent")}</span><small>${t("authRoleStudentDesc")}</small></span></button>
                           <button type="button" class="role-option ${selectedRole === "teacher" ? "selected" : ""}" data-pick-role="teacher" aria-pressed="${selectedRole === "teacher"}"><span class="role-option-icon" aria-hidden="true">📘</span><span class="role-option-copy"><span class="role-option-label">${t("roleTeacher")}</span><small>${t("authRoleTeacherDesc")}</small></span></button>
                         </div>
-                        <div class="auth-fixed-role-note" id="auth-fixed-role-note"><span aria-hidden="true">🔒</span><p><strong>${t("authFixedRoleTitle")}.</strong> ${t("authFixedRoleDesc")}</p></div>
+                        <div class="auth-fixed-role-note" id="auth-fixed-role-note"><span aria-hidden="true">${icon("lock")}</span><p><strong>${t("authFixedRoleTitle")}.</strong> ${t("authFixedRoleDesc")}</p></div>
                       </div>
                       <div class="auth-name-grid">
                         <div class="form-group">
@@ -2956,7 +3059,7 @@
                     ? `<div class="form-group">
                         <label class="form-label" for="a-otp">${t("otpLabel")}</label>
                         <input type="text" dir="ltr" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" class="form-control auth-otp-input" id="a-otp" placeholder="${t("otpPlaceholder")}" maxlength="6" required />
-                        ${state.gmailOtpSent ? `<small class="auth-field-hint is-success">✓ ${t("authOtpReadyHint")}</small>` : ""}
+                        ${state.gmailOtpSent ? `<small class="auth-field-hint is-success">${icon("check")} ${t("authOtpReadyHint")}</small>` : ""}
                       </div>`
                     : ""
                 }
@@ -2976,7 +3079,7 @@
                         <label class="form-label">${t("profilePhotoLabel")}</label>
                         <div class="photo-upload-row">
                           <div class="photo-preview-box" id="a-photo-preview">
-                            ${state.pendingAuthPhoto ? `<img src="${state.pendingAuthPhoto}" alt="" class="user-avatar-img" />` : "👤"}
+                            ${safeImgSrc(state.pendingAuthPhoto) ? `<img src="${safeImgSrc(state.pendingAuthPhoto)}" alt="" class="user-avatar-img" />` : "👤"}
                           </div>
                           <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
                             ${t("choosePhotoBtn")}
@@ -3137,9 +3240,12 @@
         subjectId: document.getElementById("a-subject")?.value || "math",
         levels: Array.from(document.querySelectorAll(".a-level-chk:checked")).map((el) => el.value),
         priceDzd: Number(document.getElementById("a-price")?.value || 1200),
-        diploma: document.getElementById("a-diploma")?.value.trim() || ""
+        diploma: document.getElementById("a-diploma")?.value.trim() || "",
+        photoUrl: state.pendingAuthPhoto || ""
       }) });
-      if (!res.ok) { showToast(t("wrongCredentialsMsg")); return; }
+      if (!res.ok) { showToast(t(res.data.error === "invalid_photo" ? "photoInvalidMsg" : "wrongCredentialsMsg")); return; }
+      state.pendingAuthPhoto = null;
+      state.pendingAuthIdHash = null;
       state.authExistingAccount = null;
       state.authDraft = {};
       state.gmailOtpSent = false;
@@ -3161,6 +3267,7 @@
         wrap.innerHTML = "";
         const btnWidth = Math.min(340, Math.max(240, (wrap.clientWidth || 300) - 4));
         window.google.accounts.id.renderButton(wrap, {
+          locale: state.lang,
           theme: "outline",
           size: "large",
           text: "continue_with",
@@ -3192,11 +3299,16 @@
     const aPhotoInput = document.getElementById("a-photo-input");
     if (aPhotoInput) {
       aPhotoInput.addEventListener("change", (e) => {
-        compressImageFile(e.target.files[0], (dataUrl) => {
+        const file = e.target.files[0];
+        e.target.value = "";
+        compressProfilePhoto(file, (dataUrl, meta) => {
           state.pendingAuthPhoto = dataUrl;
           const prev = document.getElementById("a-photo-preview");
           if (prev) prev.innerHTML = `<img src="${dataUrl}" alt="" class="user-avatar-img" />`;
-        });
+          if (meta.originalBytes > meta.compressedBytes) {
+            showToast(t("photoCompressedMsg") + profilePhotoCompressedNote(meta));
+          }
+        }, profilePhotoErrorToast);
       });
     }
 
@@ -3308,7 +3420,7 @@
             document.getElementById("auth-existing-title")?.focus();
             document.querySelector(".auth-existing-panel")?.scrollIntoView({ behavior: "smooth", block: "center" });
           } else {
-            showToast(res.data.error === "invalid_otp" ? t("invalidOtpMsg") : (res.data.error || t("wrongCredentialsMsg")));
+            showToast(res.data.error === "invalid_otp" ? t("invalidOtpMsg") : res.data.error === "invalid_photo" ? t("photoInvalidMsg") : (res.data.error || t("wrongCredentialsMsg")));
           }
           return;
         }

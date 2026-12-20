@@ -1514,3 +1514,116 @@ html[lang="fr"], html[lang="en"] { --font-family: 'Roboto Slab', 'IBM Plex Sans 
   .levels-editorial .level-card[data-level="bac"] { grid-column: span 2; }
   .teachers-editorial, .reviews-editorial, .steps-timeline { grid-template-columns: 1fr; }
 }
+
+/* ==========================================================================
+   Home redesign 2026-12-20 (Taste + Impeccable, local): a real pupil's
+   notebook — paper, ink, one red margin line, real photographs, ledger
+   rows and a typographic index instead of equal card grids.
+   ========================================================================== */
+:root { --paper: #FBFAF5; --ink: #10283F; --margin-red: #B5443C; }
+body { background-color: var(--paper); }
+.site-header { background-color: rgba(251,250,245,.97); border-top: 0; border-bottom: 2px solid var(--ink); }
+.section { padding: 72px 0; }
+.section-title { font-size: clamp(1.6rem, 2.8vw, 2.2rem); line-height: 1.35; color: var(--ink); }
+
+/* Hero */
+.home-hero { padding: 54px 0 0; background-image: repeating-linear-gradient(to bottom, transparent, transparent 35px, rgba(16,40,63,.05) 35px, rgba(16,40,63,.05) 36px); }
+.home-hero-grid { display: grid; grid-template-columns: 1.02fr .98fr; gap: 52px; align-items: end; }
+.home-hero-copy { border-inline-start: 2px solid var(--margin-red); padding-inline-start: 30px; padding-bottom: 64px; }
+.home-hero .hero-title { font-size: clamp(2.3rem, 4.6vw, 3.55rem); line-height: 1.32; font-weight: 700; color: var(--ink); max-width: 15ch; margin-bottom: 20px; }
+.home-hero .hero-subtitle { font-size: 1.06rem; line-height: 1.9; max-width: 52ch; margin-bottom: 18px; }
+.home-hero-photo { margin: 0; }
+.home-hero-photo img { display: block; width: 100%; aspect-ratio: 4 / 3.35; object-fit: cover; object-position: 62% 50%; border-radius: 4px; box-shadow: 0 24px 48px rgba(16,40,63,.20); }
+.home-search { position: relative; z-index: 2; width: min(900px, 100%); margin: -34px 0 0; margin-inline-start: auto; border: 1.5px solid var(--ink); border-radius: 6px; padding: 12px; box-shadow: 0 16px 36px rgba(16,40,63,.16); }
+.home-search .btn-primary { border-radius: 4px; padding-inline: 34px; }
+.home-facts { list-style: none; display: flex; flex-wrap: wrap; gap: 10px 34px; margin: 30px 0 0; padding: 16px 2px 20px; border-top: 1px solid var(--border); font-weight: 600; color: var(--ink); }
+.home-facts li { display: flex; align-items: center; gap: 9px; }
+.home-facts li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #C99A2E; flex: none; }
+
+/* Split heads + ledger rows */
+.home-split { display: grid; grid-template-columns: .78fr 1.22fr; gap: 60px; align-items: start; }
+.home-split-head { position: sticky; top: 104px; }
+.home-levels { background: #fff; }
+.levels-ledger { border-bottom: 1px solid var(--border); }
+.level-row { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; padding: 22px 6px; border-top: 1px solid var(--border); cursor: pointer; transition: background-color .18s ease, padding-inline-start .18s ease; }
+.level-row .level-name { margin: 0; font-size: 1.45rem; color: var(--ink); white-space: nowrap; }
+.level-row .level-grades { text-align: end; }
+.level-row:hover, .level-row:focus-visible { background: var(--paper); padding-inline-start: 16px; }
+.level-row[data-level="bac"] { background: var(--ink); color: #fff; padding-inline: 18px; }
+.level-row[data-level="bac"] .level-name { color: #fff; font-size: 1.7rem; }
+.level-row[data-level="bac"] .level-grades { color: #D7E4F0; }
+.level-row[data-level="bac"]:hover, .level-row[data-level="bac"]:focus-visible { background: #173653; }
+
+/* Subjects index */
+.home-subjects { background-image: repeating-linear-gradient(to bottom, transparent, transparent 35px, rgba(16,40,63,.05) 35px, rgba(16,40,63,.05) 36px); }
+.subjects-index { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 44px; }
+.subject-row { display: flex; align-items: baseline; gap: 14px; padding: 13px 4px; border-bottom: 1px dashed #C4D2DF; cursor: pointer; transition: background-color .15s ease, padding-inline-start .15s ease; }
+.subject-row-symbol { min-width: 40px; font-weight: 700; color: #9A6A12; font-size: 1.02rem; }
+.subject-row strong { font-size: 1.06rem; color: var(--ink); }
+.subject-row:hover, .subject-row:focus-visible { background: rgba(255,255,255,.75); padding-inline-start: 12px; }
+
+/* Teachers: staggered, first one leads */
+.home-teachers { background: #fff; }
+.home-teachers .teachers-editorial { grid-template-columns: 1.3fr 1fr 1fr; gap: 26px; }
+.home-teachers .teacher-card { border-radius: 6px; border-top: 3px solid var(--ink); background-image: none; }
+.home-teachers .teacher-card:nth-child(2) { margin-top: 44px; }
+.home-teachers .teacher-card:nth-child(3) { margin-top: 88px; }
+
+/* Exams spread */
+.home-exams-grid { display: grid; grid-template-columns: 320px 1fr; gap: 60px; align-items: center; }
+.home-exams-photo { margin: 0; transform: rotate(-1.4deg); }
+.home-exams-photo img { display: block; width: 100%; height: 470px; object-fit: cover; object-position: 50% 18%; border: 7px solid #fff; border-radius: 3px; box-shadow: 0 26px 50px rgba(0,0,0,.35); }
+.home-exams .section-title { font-size: clamp(1.8rem, 3.4vw, 2.6rem); max-width: 20ch; }
+.home-exams .section-desc { font-size: 1.05rem; line-height: 1.9; max-width: 56ch; }
+.home-exams-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 26px; }
+.home-exams-actions .btn { border-radius: 4px; padding-inline: 30px; }
+.home-guardian { margin-top: 40px; padding-top: 26px; border-top: 1px solid rgba(255,255,255,.28); }
+.home-guardian h3 { margin: 0 0 8px; color: #fff; font-size: 1.2rem; }
+
+/* Reviews as voices, not cards */
+.home-reviews .reviews-editorial { grid-template-columns: 1fr; gap: 0; }
+.home-reviews .review-card { background: transparent; border: 0; border-top: 1px solid var(--border); border-radius: 0; padding: 24px 2px; }
+.home-reviews .review-card:first-child { border-top: 0; padding-top: 4px; }
+.home-reviews .review-card:first-child .review-comment { font-size: 1.38rem; line-height: 1.95; color: var(--ink); font-weight: 600; }
+
+/* How it works */
+.home-how { background: #fff; }
+.home-how-grid { display: grid; grid-template-columns: 1.08fr .92fr; gap: 60px; align-items: center; }
+.steps-list > div { padding: 20px 2px; border-top: 1px solid var(--border); }
+.steps-list > div:first-child { border-top: 2px solid var(--ink); }
+.steps-list h3 { margin: 0 0 6px; font-size: 1.18rem; color: var(--ink); }
+.steps-list .section-desc { line-height: 1.85; max-width: 54ch; }
+.home-how-photo { margin: 0; }
+.home-how-photo img { display: block; width: 100%; aspect-ratio: 4 / 4.6; object-fit: cover; object-position: 42% 50%; border-radius: 4px; box-shadow: 0 22px 44px rgba(16,40,63,.18); }
+
+.footer-bottom { flex-wrap: wrap; gap: 8px 22px; }
+
+@media (max-width: 980px) {
+  .home-hero-grid, .home-split, .home-how-grid { grid-template-columns: 1fr; gap: 34px; }
+  .home-hero-copy { padding-bottom: 6px; }
+  .home-hero .hero-title { max-width: 20ch; }
+  .home-search { margin-top: -26px; }
+  .home-split-head { position: static; }
+  .subjects-index { grid-template-columns: 1fr 1fr; }
+  .home-teachers .teachers-editorial { grid-template-columns: 1fr; }
+  .home-teachers .teacher-card:nth-child(2), .home-teachers .teacher-card:nth-child(3) { margin-top: 0; }
+  .home-exams-grid { grid-template-columns: 1fr; gap: 38px; }
+  .home-exams-photo { max-width: 300px; }
+  .home-exams-photo img { height: 380px; }
+  .home-how-photo img { aspect-ratio: 4 / 3; }
+}
+@media (max-width: 640px) {
+  .section { padding: 52px 0; }
+  .home-hero { padding-top: 36px; }
+  .home-hero-copy { padding-inline-start: 18px; }
+  .home-hero-photo img { aspect-ratio: 4 / 3.1; }
+  .home-search { grid-template-columns: 1fr; margin-top: 18px; }
+  .home-facts { gap: 8px 20px; font-size: .94rem; }
+  .level-row { flex-direction: column; gap: 2px; }
+  .level-row .level-grades { text-align: start; }
+  .subjects-index { grid-template-columns: 1fr; }
+  .home-reviews .review-card:first-child .review-comment { font-size: 1.18rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .level-row, .subject-row { transition: none; }
+}

@@ -109,6 +109,20 @@
     return dict[key] || key;
   }
 
+  const CONTACT_DETAILS = {
+    phone: "+213663190391",
+    email: "yac1m3ine@gmail.com"
+  };
+
+  function contactDetailsHtml() {
+    return `
+      <address class="contact-details">
+        <span><strong>${t("contactPhoneLabel")}:</strong> <a href="tel:${CONTACT_DETAILS.phone}" dir="ltr">${CONTACT_DETAILS.phone}</a></span>
+        <span><strong>${t("contactEmailTitle")}:</strong> <a href="mailto:${CONTACT_DETAILS.email}" dir="ltr">${CONTACT_DETAILS.email}</a></span>
+        <span><strong>${t("contactAddressLabel")}:</strong> ${t("contactAddressValue")}</span>
+      </address>`;
+  }
+
   // Teacher payment/commission terms are private to teachers and admin.
   // Students and guests only ever see student pricing; the public teach
   // recruitment page is the one deliberate exception.
@@ -654,6 +668,7 @@
               <span>${t("brandName")}</span>
             </div>
             <p class="section-desc">${t("footerAbout")}</p>
+            ${contactDetailsHtml()}
           </div>
           <div>
             <h4>${t("footerLinksTitle")}</h4>
@@ -3723,7 +3738,7 @@
             <div class="grid-2" style="margin-top:24px;">
               <div class="surface-card">
                 <h3>${t("footerContact")}</h3>
-                <p class="section-desc" style="margin-bottom:10px;">Email: <strong dir="ltr">yac13inem@gmail.com</strong></p>
+                ${contactDetailsHtml()}
                 <form id="contact-support-form" style="display:grid; gap:10px;">
                   <div class="form-group"><label class="form-label" for="c-email">${t("contactEmailLabel")}</label>
                   <input type="email" dir="ltr" autocomplete="email" class="form-control" id="c-email" placeholder="${t("gmailPlaceholder")}" required /></div>

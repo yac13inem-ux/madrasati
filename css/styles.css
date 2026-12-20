@@ -1268,6 +1268,76 @@ button, .btn, select, input[type="text"], input[type="number"], input[type="emai
   .auth-divider span { white-space:normal; }
 }
 
+/* Role picker: notebook page (student) vs notebook cover (teacher) */
+.role-picker { gap:14px; }
+.role-option {
+  isolation:isolate; overflow:hidden; align-items:center;
+  min-height:104px; padding:18px 16px 16px; gap:14px;
+  border:1.5px solid #C9D6E4; border-radius:6px 18px 18px 6px;
+  transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease,opacity .18s ease;
+}
+[dir="ltr"] .role-option { border-radius:18px 6px 6px 18px; }
+.role-option::before { content:""; position:absolute; z-index:-1; inset:0; }
+.role-student { background:#FDFBF4; color:var(--blue-primary); }
+.role-student::before {
+  background:
+    linear-gradient(270deg, transparent 0 12px, rgba(192,57,43,.5) 12px 13.5px, transparent 13.5px),
+    repeating-linear-gradient(180deg, transparent 0 25px, rgba(15,45,74,.10) 25px 26px);
+}
+[dir="ltr"] .role-student::before {
+  background:
+    linear-gradient(90deg, transparent 0 12px, rgba(192,57,43,.5) 12px 13.5px, transparent 13.5px),
+    repeating-linear-gradient(180deg, transparent 0 25px, rgba(15,45,74,.10) 25px 26px);
+}
+.role-teacher { background:linear-gradient(150deg,#123A5C 0%,#0B2A44 70%); color:#F4EFE2; border-color:#0B2A44; }
+.role-teacher::before { inset:7px; border:1.5px dashed rgba(201,162,39,.55); border-radius:4px 13px 13px 4px; }
+[dir="ltr"] .role-teacher::before { border-radius:13px 4px 4px 13px; }
+.role-option-tab {
+  position:absolute; inset-block-start:0; inset-inline-start:14px;
+  padding:3px 8px 5px; border-radius:0 0 8px 8px;
+  background:#C9A227; color:#0B2A44;
+  font-size:.68rem; font-weight:900; letter-spacing:.14em; line-height:1;
+}
+.role-option-icon {
+  width:58px; height:58px; border-radius:50%;
+  background:rgba(255,255,255,.72); border:1.5px solid rgba(15,45,74,.22);
+  color:var(--blue-primary);
+}
+.role-option-icon svg { width:36px; height:36px; }
+.role-teacher .role-option-icon { background:rgba(244,239,226,.08); border-color:rgba(201,162,39,.65); color:#F4EFE2; }
+.role-option-label { font-size:1.14rem; font-weight:900; letter-spacing:0; }
+.role-option-copy small { font-size:.86rem; }
+.role-teacher .role-option-copy small { color:rgba(244,239,226,.78); }
+.role-option-stamp {
+  position:absolute; inset-block-end:12px; inset-inline-end:12px;
+  display:grid; place-items:center; width:34px; height:34px; border-radius:50%;
+  border:2.5px solid currentColor; color:#17604F;
+  transform:rotate(-14deg) scale(1.6); opacity:0;
+  transition:transform .22s cubic-bezier(.2,1.6,.4,1),opacity .15s ease;
+  pointer-events:none;
+}
+.role-teacher .role-option-stamp { color:#E8CE96; }
+.role-option-stamp .ui-icon { width:19px; height:19px; stroke-width:3; }
+.role-option.selected { transform:translateY(-3px); }
+.role-option.selected .role-option-stamp { transform:rotate(-14deg) scale(1); opacity:1; }
+.role-student.selected { border-color:var(--blue-primary); box-shadow:0 14px 28px rgba(15,45,74,.20), inset 0 0 0 1px var(--blue-primary); background:#FDFBF4; }
+.role-teacher.selected { border-color:#C9A227; box-shadow:0 14px 28px rgba(11,42,68,.38), inset 0 0 0 1px #C9A227; background:linear-gradient(150deg,#16436B 0%,#0B2A44 70%); }
+.role-option.selected::after { content:none; }
+.role-option:not(.selected) { opacity:.82; }
+.role-option:not(.selected):hover { opacity:1; transform:translateY(-2px); }
+.role-student:not(.selected):hover { border-color:#8FA9C0; }
+.role-teacher:not(.selected):hover { border-color:#3D6484; }
+.role-option:active { transform:translateY(0) scale(.99); }
+@media (max-width:520px) {
+  .role-option { min-height:96px; padding:16px 14px 14px; }
+  .role-option-icon { width:52px; height:52px; }
+  .role-option-icon svg { width:32px; height:32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .role-option,.role-option-stamp { transition:none; }
+  .role-option.selected,.role-option:not(.selected):hover { transform:none; }
+}
+
 /* ==========================================================================
    Responsive (Mobile-First Ready)
    ========================================================================== */
